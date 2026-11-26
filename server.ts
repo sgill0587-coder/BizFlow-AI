@@ -887,7 +887,7 @@ app.post('/api/generate-tts', async (req, res) => {
     // Gemini commonly returns raw 16-bit little-endian PCM. Wrap it in a WAV
     // container so browsers can play the generated audio as a normal audio URL.
     if (mimeType.startsWith('audio/l16') || mimeType.startsWith('audio/pcm')) {
-      const rateMatch = mimeType.match(/rate=(\\d+)/);
+      const rateMatch = mimeType.match(/rate=(\d+)/);
       const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
       if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 96000 || audioBuffer.length === 0) {
         return res.status(502).json({ error: 'TTS model returned audio with unsupported PCM metadata. Please retry.' });
