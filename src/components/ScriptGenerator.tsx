@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { ChannelId, VideoItem, Scene } from '../types/content';
 import { CHANNELS } from '../constants/channels';
-import { generateContentAI, saveVideo } from '../services/api';
+import { generateContentAI, generateDailyIdeasAI, saveVideo } from '../services/api';
 
 interface ScriptGeneratorProps {
   currentChannel: ChannelId;
@@ -53,6 +53,7 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
   const [tone, setTone] = useState(activeVideo?.tone || 'High Energy & Viral');
   const [durationSec, setDurationSec] = useState(activeVideo?.estimatedDurationSec || 38);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isAutoTopicGeneration, setIsAutoTopicGeneration] = useState(false);
   const [generationError, setGenerationError] = useState<{
     message: string;
     isTemporary: boolean;
@@ -115,23 +116,32 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
       return;
     }
 
-    if (!topic.trim()) {
-      setGenerationError({
-        message: 'Please enter a video topic or pick one from the viral topic bank.',
-        isTemporary: false,
-      });
-      return;
-    }
-
+    const shouldAutoSelectTopic = !topic.trim();
     isSubmittingRef.current = true;
     setIsGenerating(true);
+    setIsAutoTopicGeneration(shouldAutoSelectTopic);
     setGenerationError(null);
 
-    // Note: topic, category, tone, and durationSec remain preserved in state throughout
+    // If the topic is blank, ask the existing Gemini idea endpoint for one channel-specific topic.
+    // Then pass that topic into the existing script generator and save flow.
     try {
+      let effectiveTopic = topic.trim();
+      if (!effectiveTopic) {
+        const ideas = await generateDailyIdeasAI({
+          channelId: currentChannel,
+          niche: category,
+          count: 1,
+        });
+        effectiveTopic = ideas[0]?.title?.trim() || '';
+        if (!effectiveTopic) {
+          throw new Error('Gemini could not choose a topic. Please try again or select one from Topic Bank.');
+        }
+        setTopic(effectiveTopic);
+      }
+
       const generated = await generateContentAI({
         channelId: currentChannel,
-        topic: topic.trim(),
+        topic: effectiveTopic,
         category,
         tone,
         targetDurationSec: durationSec,
@@ -140,7 +150,7 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
       const videoObject: VideoItem = {
         id: activeVideo?.id || `vid_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         channelId: currentChannel,
-        title: generated.title || topic,
+        title: generated.title || effectiveTopic,
         hook: generated.hook || '',
         category,
         tone,
@@ -172,6 +182,7 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
     } finally {
       // Ensure loading indicators always stop correctly on both success and failure
       setIsGenerating(false);
+      setIsAutoTopicGeneration(false);
       isSubmittingRef.current = false;
     }
   };
@@ -287,6 +298,9 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
               rows={3}
               className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500/60 transition-all resize-none touch-manipulation"
             />
+            <p className="text-[10px] text-indigo-300/90">
+              Leave this blank and tap Generate — Gemini will choose a topic for {currentChannel === 'instagram-india' ? 'Instagram India' : 'YouTube Shorts USA'} and create the script automatically.
+            </p>
           </div>
 
           {/* Category Preset Badges */}
@@ -475,7 +489,7 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
             {isGenerating ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Crafting Viral Script & Timed Scenes...</span>
+                <span>{isAutoTopicGeneration ? 'Finding a viral topic & crafting script...' : 'Crafting Viral Script & Timed Scenes...'}</span>
               </>
             ) : (
               <>
