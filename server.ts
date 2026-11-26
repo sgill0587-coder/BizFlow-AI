@@ -367,7 +367,7 @@ function formatGeminiErrorResponse(error: any) {
       isTemporary: true,
       friendlyMessage:
         'The Gemini AI model is currently experiencing high demand upstream. We attempted automatic retries and model fallbacks, but Google’s service remains busy. Your topic and settings are preserved below—please tap Retry.',
-      originalMessage: msg,
+      originalMessage: 'Upstream AI service is temporarily unavailable (HTTP 503).',
     };
   }
 
@@ -377,7 +377,7 @@ function formatGeminiErrorResponse(error: any) {
       isTemporary: true,
       friendlyMessage:
         'AI rate limit temporarily reached. We retried automatically, but the quota is currently full. Please wait a few moments and tap Retry.',
-      originalMessage: msg,
+      originalMessage: 'AI rate limit reached (HTTP 429).',
     };
   }
 
@@ -392,7 +392,7 @@ function formatGeminiErrorResponse(error: any) {
       isTemporary: false,
       friendlyMessage:
         'Gemini API authentication issue. Please verify that your API key is correctly configured in Settings > Secrets.',
-      originalMessage: msg,
+      originalMessage: 'AI provider authentication failed. Check server configuration.',
     };
   }
 
@@ -402,7 +402,7 @@ function formatGeminiErrorResponse(error: any) {
     friendlyMessage: isTemp
       ? 'The AI service is temporarily unavailable. Your topic and settings are preserved below—please tap Retry.'
       : 'Failed to generate content with Gemini. Please try a different topic or prompt.',
-    originalMessage: msg,
+    originalMessage: 'AI content generation failed. See server logs for details.',
   };
 }
 
@@ -1387,7 +1387,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
     const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
     return res.status(status).json({
       success: false,
-      error: status === 500 ? 'An unexpected internal server error occurred.' : (err.message || 'Invalid request.'),
+      error: status === 413 ? 'Request payload is too large.' : status === 400 ? 'Invalid request.' : status === 500 ? 'An unexpected internal server error occurred.' : 'Request could not be processed.',
       isTemporary: status === 500 || status === 503,
     });
   }
