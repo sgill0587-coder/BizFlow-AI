@@ -50,6 +50,18 @@ export default function App() {
     }
   };
 
+  const handleAdminLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setAuthenticated(false);
+      setVideos([]);
+      setActiveVideo(null);
+      setLoginPassword('');
+      setLoginError('');
+    }
+  };
+
   // Modals state
   const [isTopicPickerOpen, setIsTopicPickerOpen] = useState(false);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
@@ -290,6 +302,13 @@ export default function App() {
             <span>AI Short Video Automation for Instagram India 🇮🇳 & YouTube USA 🇺🇸</span>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              onClick={handleAdminLogout}
+              className="text-slate-400 hover:text-rose-400 underline decoration-slate-700 cursor-pointer"
+            >
+              Sign out
+            </button>
+            <span>•</span>
             <button
               onClick={() => setIsIntegrationsDrawerOpen(true)}
               className="text-slate-400 hover:text-emerald-400 underline decoration-slate-700 cursor-pointer"
