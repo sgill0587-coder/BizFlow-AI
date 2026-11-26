@@ -826,16 +826,22 @@ Each idea must have:
   }
 });
 
-// 4. Server-Side TTS Generation using gemini-3.8-flash-lite-tts
+// 4. Server-Side TTS Generation using Gemini Flash TTS
 app.post('/api/generate-tts', async (req, res) => {
   try {
-    const { text, channelId, voicePreference } = req.body;
-    if (!text || text.trim() === '') {
-      return res.status(400).json({ error: 'Text is required for TTS.' });
+    const { text, channelId, voicePreference } = req.body || {};
+    if (typeof text !== 'string' || text.trim().length === 0 || text.length > 1000) {
+      return res.status(400).json({ error: 'Text is required and must be 1,000 characters or fewer for TTS.' });
+    }
+    if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
+      return res.status(400).json({ error: 'A supported channelId is required for TTS.' });
     }
 
     const isIndia = channelId === 'instagram-india';
-    // Select default prebuilt voice: 'Kore' (female bright) or 'Puck' / 'Zephyr'
+    const allowedVoices = ['Kore', 'Puck', 'Zephyr', 'Aoede', 'Fenrir'];
+    if (voicePreference !== undefined && !allowedVoices.includes(voicePreference)) {
+      return res.status(400).json({ error: 'Unsupported TTS voice preference.' });
+    }
     const voiceName = voicePreference || (isIndia ? 'Kore' : 'Zephyr');
 
     const response = await ai.models.generateContent({
@@ -845,7 +851,7 @@ app.post('/api/generate-tts', async (req, res) => {
           role: 'user',
           parts: [
             {
-              text: text.slice(0, 1000),
+              text: text.trim(),
               speechMetadata: {
                 style: isIndia
                   ? 'Energetic, natural Indian podcast and social media creator'
@@ -865,19 +871,50 @@ app.post('/api/generate-tts', async (req, res) => {
       },
     });
 
-    const base64Audio =
-      response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-
-    if (!base64Audio) {
-      return res
-        .status(500)
-        .json({ error: 'TTS model did not return audio data.' });
+    const audioPart = response.candidates?.[0]?.content?.parts?.find(
+      (part: any) => typeof part.inlineData?.data === 'string' && part.inlineData.data.length > 0
+    );
+    if (!audioPart?.inlineData?.data) {
+      return res.status(502).json({ error: 'TTS model did not return audio data. Please retry.' });
     }
 
-    // Return as audio/wav data URL
+    const mimeType = typeof audioPart.inlineData.mimeType === 'string'
+      ? audioPart.inlineData.mimeType.toLowerCase()
+      : '';
+    let audioBuffer = Buffer.from(audioPart.inlineData.data, 'base64');
+    let outputMimeType = mimeType;
+
+    // Gemini commonly returns raw 16-bit little-endian PCM. Wrap it in a WAV
+    // container so browsers can play the generated audio as a normal audio URL.
+    if (mimeType.startsWith('audio/l16') || mimeType.startsWith('audio/pcm')) {
+      const rateMatch = mimeType.match(/rate=(\\d+)/);
+      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+      if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 96000 || audioBuffer.length === 0) {
+        return res.status(502).json({ error: 'TTS model returned audio with unsupported PCM metadata. Please retry.' });
+      }
+      const wavHeader = Buffer.alloc(44);
+      wavHeader.write('RIFF', 0);
+      wavHeader.writeUInt32LE(36 + audioBuffer.length, 4);
+      wavHeader.write('WAVE', 8);
+      wavHeader.write('fmt ', 12);
+      wavHeader.writeUInt32LE(16, 16);
+      wavHeader.writeUInt16LE(1, 20);
+      wavHeader.writeUInt16LE(1, 22);
+      wavHeader.writeUInt32LE(sampleRate, 24);
+      wavHeader.writeUInt32LE(sampleRate * 2, 28);
+      wavHeader.writeUInt16LE(2, 32);
+      wavHeader.writeUInt16LE(16, 34);
+      wavHeader.write('data', 36);
+      wavHeader.writeUInt32LE(audioBuffer.length, 40);
+      audioBuffer = Buffer.concat([wavHeader, audioBuffer]);
+      outputMimeType = 'audio/wav';
+    } else if (mimeType !== 'audio/wav' && mimeType !== 'audio/x-wav') {
+      return res.status(502).json({ error: 'TTS model returned an unsupported audio format. Please retry.' });
+    }
+
     return res.json({
       success: true,
-      audioUrl: `data:audio/wav;base64,${base64Audio}`,
+      audioUrl: `data:${outputMimeType};base64,${audioBuffer.toString('base64')}`,
     });
   } catch (error: any) {
     console.warn('Server TTS not available or error, returning fallback info:', error.message);
