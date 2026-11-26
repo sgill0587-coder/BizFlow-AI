@@ -243,28 +243,48 @@ export async function fetchVideos(): Promise<VideoItem[]> {
 }
 
 export async function saveVideo(video: VideoItem): Promise<VideoItem> {
+  let response: Response;
   try {
-    const res = await fetch('/api/videos', {
+    response = await fetch('/api/videos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(video),
     });
-    if (!res.ok) throw new Error('Failed to save video on server');
-    const data = await res.json();
-    if (!data?.video) throw new Error('Invalid save response from server');
-    return data.video;
-  } catch (err) {
-    console.warn('Backend save failed, saving to localStorage', err);
-    const localVideos: VideoItem[] = JSON.parse(localStorage.getItem('vidpulse_videos') || '[]');
-    const idx = localVideos.findIndex((v) => v.id === video.id);
-    if (idx >= 0) {
-      localVideos[idx] = video;
-    } else {
-      localVideos.unshift(video);
+  } catch (networkError) {
+    // Only a network failure enables offline mode. HTTP/API errors must remain visible.
+    console.warn('Backend unavailable, saving video to local cache', networkError);
+    try {
+      const cached = localStorage.getItem('vidpulse_videos');
+      const parsed: unknown = cached ? JSON.parse(cached) : [];
+      if (!Array.isArray(parsed)) {
+        throw new Error('Local video cache has an invalid format.');
+      }
+      const localVideos = parsed as VideoItem[];
+      const idx = localVideos.findIndex((item) => item.id === video.id);
+      if (idx >= 0) localVideos[idx] = video;
+      else localVideos.unshift(video);
+      localStorage.setItem('vidpulse_videos', JSON.stringify(localVideos));
+      return video;
+    } catch (storageError) {
+      console.error('Unable to save video to local storage', storageError);
+      throw new Error('The server is unavailable and the local video cache could not be saved.');
     }
-    localStorage.setItem('vidpulse_videos', JSON.stringify(localVideos));
-    return video;
   }
+
+  if (!response.ok) {
+    throw new Error(`Failed to save video on server (HTTP ${response.status}).`);
+  }
+
+  let data: { video?: VideoItem };
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('The server returned an invalid save response.');
+  }
+  if (!data?.video) {
+    throw new Error('The server returned an invalid save response.');
+  }
+  return data.video;
 }
 
 export async function deleteVideo(id: string): Promise<boolean> {
