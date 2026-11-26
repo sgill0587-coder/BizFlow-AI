@@ -327,13 +327,28 @@ export default function App() {
         onClose={() => setIsTopicPickerOpen(false)}
         currentChannel={currentChannel}
         onSelectTopic={(selectedTopic, category) => {
-          if (activeVideo) {
-            handleUpdateActiveVideo({
-              ...activeVideo,
-              title: selectedTopic,
-              category: category || activeVideo.category,
-            });
-          }
+          const baseVideo: VideoItem = activeVideo || {
+            id: `vid_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            channelId: currentChannel,
+            title: '',
+            hook: '',
+            category: 'Money & Wealth Hacks',
+            tone: 'High Energy & Viral',
+            scenes: [],
+            description: '',
+            hashtags: [],
+            keyTakeaway: '',
+            estimatedDurationSec: 38,
+            publicationStatus: 'draft',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          handleUpdateActiveVideo({
+            ...baseVideo,
+            title: selectedTopic,
+            category: category || baseVideo.category,
+            updatedAt: new Date().toISOString(),
+          });
           setActiveTab('generator');
         }}
       />
