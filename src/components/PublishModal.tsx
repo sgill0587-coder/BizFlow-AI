@@ -68,8 +68,6 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
       const updatedVideo: VideoItem = {
         ...video,
-        publicationStatus: 'published',
-        verifiedAt: new Date().toISOString(),
         liveUrl: res.liveUrl,
         platformPostId: res.postId,
         updatedAt: new Date().toISOString(),
