@@ -1116,10 +1116,16 @@ app.post('/api/videos', (req, res) => {
 
 app.delete('/api/videos/:id', (req, res) => {
   const { id } = req.params;
+  const previousVideos = store.videos;
+  const previousSchedules = store.schedules;
   store.videos = store.videos.filter((v) => v.id !== id);
   store.schedules = store.schedules.filter((s) => s.videoId !== id);
-  saveData(store);
-  res.json({ success: true, message: 'Deleted' });
+  if (!saveData(store)) {
+    store.videos = previousVideos;
+    store.schedules = previousSchedules;
+    return res.status(500).json({ success: false, error: 'Could not delete video. Please retry.' });
+  }
+  return res.json({ success: true, message: 'Deleted' });
 });
 
 // 6. Schedule CRUD
@@ -1163,9 +1169,13 @@ app.post('/api/schedules', (req, res) => {
 
 app.delete('/api/schedules/:id', (req, res) => {
   const { id } = req.params;
+  const previousSchedules = store.schedules;
   store.schedules = store.schedules.filter((s) => s.id !== id);
-  saveData(store);
-  res.json({ success: true, message: 'Schedule removed' });
+  if (!saveData(store)) {
+    store.schedules = previousSchedules;
+    return res.status(500).json({ success: false, error: 'Could not remove schedule. Please retry.' });
+  }
+  return res.json({ success: true, message: 'Schedule removed' });
 });
 
 // 7. Verify Live Platform URL (Strict verification: Rule #8)
