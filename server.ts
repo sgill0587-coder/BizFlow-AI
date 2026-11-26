@@ -1132,8 +1132,8 @@ app.post('/api/schedules', (req, res) => {
   if (!newSchedule || typeof newSchedule !== 'object' || Array.isArray(newSchedule)) {
     return res.status(400).json({ success: false, error: 'A valid schedule object is required.' });
   }
-  const validDate = typeof newSchedule.scheduledDate === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(newSchedule.scheduledDate);
-  const validTime = typeof newSchedule.scheduledTime === 'string' && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(newSchedule.scheduledTime);
+  const validDate = typeof newSchedule.scheduledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(newSchedule.scheduledDate);
+  const validTime = typeof newSchedule.scheduledTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(newSchedule.scheduledTime);
   if (
     typeof newSchedule.videoId !== 'string' || newSchedule.videoId.length === 0 || newSchedule.videoId.length > 120 ||
     typeof newSchedule.videoTitle !== 'string' || newSchedule.videoTitle.trim().length === 0 || newSchedule.videoTitle.length > 200 ||
