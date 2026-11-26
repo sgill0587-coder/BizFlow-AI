@@ -1,4 +1,5 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI } from '@google/genai';
@@ -413,10 +414,10 @@ export async function generateMp4Video(
 
     // Fallback audio if TTS was rate-limited: generate smooth narration tone track
     if (!hasVoiceover) {
-      execSync(
-        `ffmpeg -y -f lavfi -i "sine=frequency=300:duration=${durationSec}" -filter:a "volume=0.05" ${voiceoverWavPath}`,
-        { stdio: 'ignore' }
-      );
+      execFileSync('ffmpeg', [
+        '-y', '-f', 'lavfi', '-i', `sine=frequency=300:duration=${durationSec}`,
+        '-filter:a', 'volume=0.05', voiceoverWavPath,
+      ], { stdio: 'ignore' });
     }
 
     // 2. Generate Animated Frame Sequence (Character + Visuals + Subtitles)
@@ -468,10 +469,10 @@ export async function generateMp4Video(
           : '0.15*sin(2*PI*110*t)*exp(-4*mod(t,0.5)) + 0.08*sin(2*PI*220*t)*exp(-2*mod(t,1.0))';
 
       try {
-        execSync(
-          `ffmpeg -y -f lavfi -i "aevalsrc='${bgmFormula}':s=44100:d=${durationSec}" -filter:a "volume=${bgmVolume}" "${bgmPath}"`,
-          { stdio: 'ignore' }
-        );
+        execFileSync('ffmpeg', [
+          '-y', '-f', 'lavfi', '-i', `aevalsrc=${bgmFormula}:s=44100:d=${durationSec}`,
+          '-filter:a', `volume=${bgmVolume}`, bgmPath,
+        ], { stdio: 'ignore' });
       } catch (bgmErr) {
         console.warn('[VideoRenderer] BGM synthesis skipped:', bgmErr);
       }
@@ -481,19 +482,28 @@ export async function generateMp4Video(
     const safeTitle = (video.title || 'short_video')
       .slice(0, 30)
       .replace(/[^a-zA-Z0-9_-]/g, '_');
-    const fileName = `VidPulse_${safeTitle}_${Date.now()}.mp4`;
+    const fileName = `VidPulse_${safeTitle}_${Date.now()}_${randomBytes(4).toString('hex')}.mp4`;
     const outputPath = path.join(options.exportsDir, fileName);
 
     // 5. Mux Video + Audio with FFmpeg
-    let ffmpegCmd = '';
+    const framePattern = path.join(framesDir, 'frame_%06d.svg');
+    const ffmpegArgs = ['-y', '-framerate', String(fps), '-i', framePattern, '-i', voiceoverWavPath];
     if (hasBgm && fs.existsSync(bgmPath)) {
-      ffmpegCmd = `ffmpeg -y -framerate ${fps} -i "${framesDir}/frame_%06d.svg" -i "${voiceoverWavPath}" -i "${bgmPath}" -filter_complex "[1:a]volume=1.0[v];[2:a]volume=1.0[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]" -map 0:v -map "[aout]" -c:v libx264 -pix_fmt yuv420p -r 30 -preset fast -crf 22 -c:a aac -b:a 192k -shortest "${outputPath}"`;
+      ffmpegArgs.push(
+        '-i', bgmPath,
+        '-filter_complex', '[1:a]volume=1.0[v];[2:a]volume=1.0[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '-map', '0:v', '-map', '[aout]'
+      );
     } else {
-      ffmpegCmd = `ffmpeg -y -framerate ${fps} -i "${framesDir}/frame_%06d.svg" -i "${voiceoverWavPath}" -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -r 30 -preset fast -crf 22 -c:a aac -b:a 192k -shortest "${outputPath}"`;
+      ffmpegArgs.push('-map', '0:v', '-map', '1:a');
     }
+    ffmpegArgs.push(
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '30', '-preset', 'fast',
+      '-crf', '22', '-c:a', 'aac', '-b:a', '192k', '-shortest', outputPath
+    );
 
     console.log(`[VideoRenderer] Executing FFmpeg render into "${outputPath}"...`);
-    execSync(ffmpegCmd, { stdio: 'inherit' });
+    execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit' });
 
     const stats = fs.statSync(outputPath);
     const fileSizeMb = (stats.size / (1024 * 1024)).toFixed(2) + ' MB';
@@ -531,17 +541,17 @@ export async function convertWebmToMp4(
   fileSizeMb: string;
 }> {
   const safeTitle = (title || 'canvas_recording').slice(0, 30).replace(/[^a-zA-Z0-9_-]/g, '_');
-  const fileName = `VidPulse_Rec_${safeTitle}_${Date.now()}.mp4`;
+  const fileName = `VidPulse_Rec_${safeTitle}_${Date.now()}_${randomBytes(4).toString('hex')}.mp4`;
   const outputPath = path.join(exportsDir, fileName);
-  const tempWebm = path.join('/tmp', `webm_${Date.now()}.webm`);
-
-  fs.writeFileSync(tempWebm, webmBuffer);
+  const tempDir = fs.mkdtempSync(path.join('/tmp', 'vidpulse_webm_'));
+  const tempWebm = path.join(tempDir, 'input.webm');
 
   try {
-    execSync(
-      `ffmpeg -y -i "${tempWebm}" -c:v libx264 -pix_fmt yuv420p -preset fast -crf 22 -c:a aac -b:a 192k "${outputPath}"`,
-      { stdio: 'ignore' }
-    );
+    fs.writeFileSync(tempWebm, webmBuffer, { flag: 'wx' });
+    execFileSync('ffmpeg', [
+      '-y', '-i', tempWebm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-preset', 'fast', '-crf', '22', '-c:a', 'aac', '-b:a', '192k', outputPath,
+    ], { stdio: 'ignore' });
 
     const stats = fs.statSync(outputPath);
     return {
@@ -551,7 +561,7 @@ export async function convertWebmToMp4(
     };
   } finally {
     try {
-      if (fs.existsSync(tempWebm)) fs.unlinkSync(tempWebm);
+      fs.rmSync(tempDir, { recursive: true, force: true });
     } catch (e) {
       // ignore
     }
