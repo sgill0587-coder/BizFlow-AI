@@ -77,7 +77,7 @@ export const ScriptGenerator: React.FC<ScriptGeneratorProps> = ({
       if (activeVideo.tone) setTone(activeVideo.tone);
       if (activeVideo.estimatedDurationSec) setDurationSec(activeVideo.estimatedDurationSec);
     }
-  }, [activeVideo?.id]);
+  }, [activeVideo?.id, activeVideo?.title, activeVideo?.category, activeVideo?.tone, activeVideo?.estimatedDurationSec]);
 
   // Handle external "Create" trigger (from Header or Mobile FAB)
   React.useEffect(() => {
