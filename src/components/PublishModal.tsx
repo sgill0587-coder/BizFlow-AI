@@ -211,10 +211,10 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>Step 3: Paste Live URL & Confirm Real Success</span>
+                    <span>Step 3: Validate the Published Post Link</span>
                   </span>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Rule #8: Video will ONLY be marked as "Published" once an authentic live link is verified.
+                    Link format is checked only. VidPulse cannot confirm public availability, so this step will not change the video to Published.
                   </p>
                 </div>
 
@@ -235,7 +235,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     disabled={isVerifying || !liveUrlInput.trim()}
                     className="w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    {isVerifying ? 'Verifying...' : 'Verify Publication'}
+                    {isVerifying ? 'Verifying...' : 'Validate Link'}
                   </button>
                 </div>
 
@@ -256,7 +256,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                       <p className="font-semibold">{verificationResult.message}</p>
                       {verificationResult.postId && (
                         <p className="text-[11px] text-emerald-400/80 mt-0.5 font-mono">
-                          Confirmed Platform Post ID: {verificationResult.postId}
+                          Detected Platform Post ID: {verificationResult.postId}
                         </p>
                       )}
                     </div>
