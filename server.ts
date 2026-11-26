@@ -321,9 +321,15 @@ function formatGeminiErrorResponse(error: any) {
 // Gemini JSON parsing and output validation
 // -------------------------------------------------------------
 
+function invalidGeminiOutput(message: string): Error {
+  const error: any = new Error(message);
+  error.status = 502;
+  return error;
+}
+
 function parseGeminiJson(responseText: string | undefined, label: string): any {
   if (typeof responseText !== 'string' || responseText.trim().length === 0) {
-    throw new Error(`${label} returned an empty response. Please retry.`);
+    throw invalidGeminiOutput(`${label} returned an empty response. Please retry.`);
   }
 
   const cleaned = responseText.trim()
@@ -334,18 +340,18 @@ function parseGeminiJson(responseText: string | undefined, label: string): any {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new Error(`${label} returned invalid JSON. Please retry.`);
+    throw invalidGeminiOutput(`${label} returned invalid JSON. Please retry.`);
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`${label} returned an unexpected response shape. Please retry.`);
+    throw invalidGeminiOutput(`${label} returned an unexpected response shape. Please retry.`);
   }
   return parsed;
 }
 
 function requireNonEmptyString(value: unknown, field: string): void {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(`Generated response is missing required field: ${field}.`);
+    throw invalidGeminiOutput(`Generated response is missing required field: ${field}.`);
   }
 }
 
@@ -354,14 +360,14 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
     requireNonEmptyString(data[field], field);
   }
   if (data.channel !== undefined && data.channel !== channelId) {
-    throw new Error('Generated script channel does not match the requested channel. Please retry.');
+    throw invalidGeminiOutput('Generated script channel does not match the requested channel. Please retry.');
   }
   if (!Array.isArray(data.scenes) || data.scenes.length < 5 || data.scenes.length > 7) {
-    throw new Error('Generated script must contain between 5 and 7 scenes. Please retry.');
+    throw invalidGeminiOutput('Generated script must contain between 5 and 7 scenes. Please retry.');
   }
   if (!Array.isArray(data.hashtags) || data.hashtags.length < 6 || data.hashtags.length > 10 ||
       data.hashtags.some((tag: unknown) => typeof tag !== 'string' || !tag.trim())) {
-    throw new Error('Generated script must contain 6 to 10 valid hashtags. Please retry.');
+    throw invalidGeminiOutput('Generated script must contain 6 to 10 valid hashtags. Please retry.');
   }
 
   let previousEnd = 0;
@@ -372,7 +378,7 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
         scene.startSec < 0 || scene.endSec <= scene.startSec ||
         Math.abs(scene.startSec - previousEnd) > 0.25 ||
         scene.endSec > targetDurationSec + 0.75) {
-      throw new Error(`Generated scene ${index + 1} has invalid or non-sequential timing. Please retry.`);
+      throw invalidGeminiOutput(`Generated scene ${index + 1} has invalid or non-sequential timing. Please retry.`);
     }
     for (const field of ['visualDescription', 'narration', 'captionHighlight']) {
       requireNonEmptyString(scene[field], `scenes[${index}].${field}`);
@@ -381,11 +387,11 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
   }
 
   if (Math.abs(previousEnd - targetDurationSec) > 0.75) {
-    throw new Error('Generated scene timings do not match the requested video duration. Please retry.');
+    throw invalidGeminiOutput('Generated scene timings do not match the requested video duration. Please retry.');
   }
   if (data.estimatedDurationSec !== undefined &&
       (!Number.isFinite(data.estimatedDurationSec) || Math.abs(data.estimatedDurationSec - targetDurationSec) > 1)) {
-    throw new Error('Generated duration metadata does not match the requested video duration. Please retry.');
+    throw invalidGeminiOutput('Generated duration metadata does not match the requested video duration. Please retry.');
   }
   data.channel = channelId;
   data.estimatedDurationSec = targetDurationSec;
@@ -393,19 +399,19 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
 
 function validateGeneratedHooks(data: any): any[] {
   if (!Array.isArray(data.hooks) || data.hooks.length !== 5) {
-    throw new Error('Hook Lab must return exactly 5 hook options. Please retry.');
+    throw invalidGeminiOutput('Hook Lab must return exactly 5 hook options. Please retry.');
   }
   const allowedTypes = ['negative_threat', 'curiosity_gap', 'contrarian', 'data_shock', 'story_loop'];
   data.hooks.forEach((hook: any, index: number) => {
     if (!hook || typeof hook !== 'object' || Array.isArray(hook)) {
-      throw new Error(`Generated hook ${index + 1} is invalid. Please retry.`);
+      throw invalidGeminiOutput(`Generated hook ${index + 1} is invalid. Please retry.`);
     }
     for (const field of ['id', 'formulaName', 'hookText', 'whyItWorks']) {
       requireNonEmptyString(hook[field], `hooks[${index}].${field}`);
     }
     if (!allowedTypes.includes(hook.formulaType) ||
         !Number.isFinite(hook.retentionScore) || hook.retentionScore < 1 || hook.retentionScore > 100) {
-      throw new Error(`Generated hook ${index + 1} has invalid formula metadata. Please retry.`);
+      throw invalidGeminiOutput(`Generated hook ${index + 1} has invalid formula metadata. Please retry.`);
     }
   });
   return data.hooks;
@@ -413,11 +419,11 @@ function validateGeneratedHooks(data: any): any[] {
 
 function validateGeneratedIdeas(data: any, count: number): any[] {
   if (!Array.isArray(data.ideas) || data.ideas.length !== count) {
-    throw new Error(`Idea generator must return exactly ${count} ideas. Please retry.`);
+    throw invalidGeminiOutput(`Idea generator must return exactly ${count} ideas. Please retry.`);
   }
   data.ideas.forEach((idea: any, index: number) => {
     if (!idea || typeof idea !== 'object' || Array.isArray(idea)) {
-      throw new Error(`Generated idea ${index + 1} is invalid. Please retry.`);
+      throw invalidGeminiOutput(`Generated idea ${index + 1} is invalid. Please retry.`);
     }
     for (const field of ['id', 'title', 'category', 'angle', 'targetAudience', 'hookSample', 'estimatedViewsTier']) {
       requireNonEmptyString(idea[field], `ideas[${index}].${field}`);
