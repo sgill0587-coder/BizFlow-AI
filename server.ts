@@ -370,6 +370,11 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
     throw invalidGeminiOutput('Generated script must contain 6 to 10 valid hashtags. Please retry.');
   }
 
+  const expectedCharacter = channelId === 'instagram-india' ? 'Kabir' : 'Alex';
+  if (data.characterName !== undefined && data.characterName !== expectedCharacter) {
+    throw invalidGeminiOutput('Generated character does not match the selected channel. Please retry.');
+  }
+  const allowedPoses = ['hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup'];
   let previousEnd = 0;
   for (const [index, scene] of data.scenes.entries()) {
     if (!scene || typeof scene !== 'object' || Array.isArray(scene) ||
@@ -380,8 +385,16 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
         scene.endSec > targetDurationSec + 0.75) {
       throw invalidGeminiOutput(`Generated scene ${index + 1} has invalid or non-sequential timing. Please retry.`);
     }
+    if (!allowedPoses.includes(scene.characterPose)) {
+      throw invalidGeminiOutput(`Generated scene ${index + 1} has an unsupported character pose. Please retry.`);
+    }
     for (const field of ['visualDescription', 'narration', 'captionHighlight']) {
       requireNonEmptyString(scene[field], `scenes[${index}].${field}`);
+    }
+    const spokenWords = scene.narration.trim().split(/\\s+/).length;
+    const sceneDuration = scene.endSec - scene.startSec;
+    if (spokenWords > Math.ceil(sceneDuration * 3.6) + 2) {
+      throw invalidGeminiOutput(`Generated scene ${index + 1} has too much narration for its duration. Please retry.`);
     }
     previousEnd = scene.endSec;
   }
@@ -474,25 +487,39 @@ Your videos star "Kabir", a charismatic, sharp-dressed Indian creator wearing a 
 Your scripts are spoken in authentic, engaging, conversational HINGLISH (natural blend of Hindi and English written in Latin script, as spoken by top Indian creators like Sharan Hegde or Raj Shamani).
 Key rules for Instagram India:
 - Must use Indian Rupee examples (₹, Lakhs, Crores, e.g., ₹5,000/month, ₹10 Lakh, ₹8,000 Crore).
-- Must use relevant Indian companies, apps, systems, and stories (e.g., Zerodha, Tata, Zomato, Swiggy, UPI revolution, Reliance Jio, Chai Point, Nifty 50, Kirana stores, SIPs, Indian tax hacks).
-- Total target video duration: ${targetDurationSec} seconds.
-- Pacing must be punchy, high-retention, 9:16 vertical format ready.
-- Must provide a storyboard of 5 to 7 distinct narrative scenes that feature Kabir with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`
+- Use Indian companies, apps, systems, and relatable examples only when relevant to the topic; do not force brand mentions.
+- Use ₹ and Indian number conventions (thousand, lakh, crore) accurately.
+- Speak natural, contemporary Hinglish in Latin script; avoid stiff translations, excessive filler, and switching into long formal Hindi.
+- Total target video duration: ${targetDurationSec} seconds. Write narration that can be spoken clearly at a brisk but natural pace; aim for roughly 2.2–3 words per second, with short sentences and breathing room.
+- Build a clear story: surprising hook, relatable problem, simple mechanism, credible proof/example, practical takeaway, and concise CTA.
+- Never invent statistics, revenue, dates, founder quotes, or causal claims. If a figure is uncertain or illustrative, label it as an example rather than a fact. Do not promise returns or present personalized financial advice.
+- Every scene must advance the story with one main spoken idea; avoid repeating the hook or takeaway.
+- Must provide 5 to 7 sequential scenes featuring Kabir with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`
       : `You are an elite YouTube Shorts storyboard director and financial storyteller for American viewers.
 Your videos star "Alex", an ambitious, fast-talking American tech & business entrepreneur in a modern blazer.
 Your scripts are spoken in natural, punchy, conversational AMERICAN ENGLISH (similar to Alex Hormozi or Graham Stephan).
 Key rules for YouTube Shorts USA:
 - Must use US Dollar examples ($, e.g., $500/month, $50,000, $1 Million, $1.50).
-- Must use relevant American businesses, icons, and company case studies (e.g., Costco $1.50 hot dog unit economics, Apple ecosystem margins, Nvidia AI chips, Amazon logistics, Nike Jordan royalties, Berkshire Hathaway, Roth IRA compounding).
-- Total target video duration: ${targetDurationSec} seconds.
-- High visual momentum, 9:16 vertical shorts format.
-- Must provide a storyboard of 5 to 7 distinct narrative scenes that feature Alex with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`;
+- Use US companies and dollar examples only when relevant; do not force brand mentions or outdated references.
+- Speak natural, concise American English; avoid corporate jargon, generic hype, and repetitive filler.
+- Total target video duration: ${targetDurationSec} seconds. Write narration that can be spoken clearly at a brisk but natural pace; aim for roughly 2.2–3 words per second, with short sentences and breathing room.
+- Build a clear story: surprising hook, relatable problem, simple mechanism, credible proof/example, practical takeaway, and concise CTA.
+- Never invent statistics, revenue, dates, founder quotes, or causal claims. If a figure is uncertain or illustrative, label it as an example rather than a fact. Do not promise returns or present personalized financial advice.
+- Every scene must advance the story with one main spoken idea; avoid repeating the hook or takeaway.
+- Must provide 5 to 7 sequential scenes featuring Alex with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`;
 
     const prompt = `Create a viral 9:16 short video storyboard package on: "${safeTopic}".
 Starring Character: "${characterName}".
 Category: ${category || 'Money & Business'}.
 Tone: ${tone || 'High Energy & Actionable Storytelling'}.
 Target Duration: ${targetDurationSec} seconds (between 30 and 45 seconds).
+
+Narration quality requirements:
+- Keep spoken narration within a natural short-form pace (about 2.2–3 words per second overall); do not cram paragraphs into scenes.
+- Make the first line specific and curiosity-driven, not a generic greeting.
+- Use concrete explanations and transitions so each scene naturally leads into the next.
+- Use only defensible facts. Never fabricate precise metrics, dates, quotations, or financial outcomes; label hypothetical calculations clearly.
+- End with one useful action or question and a brief platform-appropriate CTA.
 
 Structure the response with:
 1. title: Click-worthy, curiosity-inducing title with appropriate emojis.
