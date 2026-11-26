@@ -1181,10 +1181,17 @@ app.delete('/api/schedules/:id', (req, res) => {
 // 7. Verify Live Platform URL (Strict verification: Rule #8)
 // "Never claim a video was published unless the platform confirms success"
 app.post('/api/verify-publish-url', (req, res) => {
-  const { platform, liveUrl, videoId } = req.body;
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ success: false, error: 'A valid request body is required.' });
+  }
 
-  if (!liveUrl) {
-    return res.status(400).json({ error: 'Live URL is required for verification.' });
+  const { platform, liveUrl, videoId } = body;
+  if (typeof liveUrl !== 'string' || liveUrl.trim().length === 0 || liveUrl.length > 2048) {
+    return res.status(400).json({ success: false, error: 'Live URL must be a non-empty string of 2048 characters or fewer.' });
+  }
+  if (videoId !== undefined && (typeof videoId !== 'string' || videoId.length > 120)) {
+    return res.status(400).json({ success: false, error: 'Video ID is invalid.' });
   }
 
   const cleanUrl = liveUrl.trim();
