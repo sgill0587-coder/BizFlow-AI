@@ -19,6 +19,36 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('generator');
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/auth/status')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Unable to check login status.')))
+      .then((data) => setAuthenticated(!data.authEnabled || Boolean(data.authenticated)))
+      .catch(() => setLoginError('Server connection failed. Please refresh and try again.'))
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  const handleAdminLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: loginPassword }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Login failed.');
+      setAuthenticated(true);
+      setLoginPassword('');
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Login failed.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
 
   // Modals state
   const [isTopicPickerOpen, setIsTopicPickerOpen] = useState(false);
@@ -138,6 +168,22 @@ export default function App() {
       setActiveVideo(remaining.length > 0 ? remaining[0] : null);
     }
   };
+
+  if (!authReady) return <div className="min-h-screen bg-slate-950 text-slate-100 grid place-items-center">Checking secure session…</div>;
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 grid place-items-center px-4">
+        <form onSubmit={handleAdminLogin} className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-2xl">
+          <div className="text-2xl font-bold mb-2">VidPulse Studio</div>
+          <p className="text-sm text-slate-400 mb-6">Admin login required to access your workspace.</p>
+          <label htmlFor="admin-password" className="block text-sm text-slate-300 mb-2">Admin password</label>
+          <input id="admin-password" type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-3 text-white outline-none focus:border-indigo-500" />
+          {loginError && <p role="alert" className="text-sm text-rose-400 mt-3">{loginError}</p>}
+          <button type="submit" disabled={loginBusy || !loginPassword} className="w-full mt-5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-3 font-semibold">{loginBusy ? 'Signing in…' : 'Sign in securely'}</button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
