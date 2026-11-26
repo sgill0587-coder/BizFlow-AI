@@ -69,7 +69,16 @@ function loadData(): StoredData {
   try {
     if (fs.existsSync(DATA_FILE)) {
       const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        Array.isArray(parsed.videos) &&
+        Array.isArray(parsed.schedules)
+      ) {
+        return { videos: parsed.videos, schedules: parsed.schedules };
+      }
+      console.error('Data file has an invalid structure; starting with an empty store.');
     }
   } catch (err) {
     console.error('Error loading data file:', err);
@@ -77,11 +86,20 @@ function loadData(): StoredData {
   return { videos: [], schedules: [] };
 }
 
-function saveData(data: StoredData) {
+function saveData(data: StoredData): boolean {
+  const tempFile = `${DATA_FILE}.tmp`;
   try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), { encoding: 'utf-8', flag: 'w' });
+    fs.renameSync(tempFile, DATA_FILE);
+    return true;
   } catch (err) {
     console.error('Error saving data file:', err);
+    try {
+      if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+    } catch (cleanupError) {
+      console.error('Error cleaning up temporary data file:', cleanupError);
+    }
+    return false;
   }
 }
 
@@ -1065,22 +1083,35 @@ app.get('/api/videos', (req, res) => {
 
 app.post('/api/videos', (req, res) => {
   const newVideo = req.body;
-  if (!newVideo.id) {
-    newVideo.id = `vid_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  if (!newVideo || typeof newVideo !== 'object' || Array.isArray(newVideo)) {
+    return res.status(400).json({ success: false, error: 'A valid video object is required.' });
   }
-  newVideo.updatedAt = new Date().toISOString();
-  if (!newVideo.createdAt) {
-    newVideo.createdAt = new Date().toISOString();
+  if (
+    typeof newVideo.title !== 'string' ||
+    newVideo.title.trim().length === 0 ||
+    newVideo.title.length > 200 ||
+    !['instagram-india', 'youtube-usa'].includes(newVideo.channelId) ||
+    (newVideo.id !== undefined && (typeof newVideo.id !== 'string' || newVideo.id.length > 120))
+  ) {
+    return res.status(400).json({ success: false, error: 'Video title, channel, or ID is invalid.' });
   }
 
+  const now = new Date().toISOString();
+  newVideo.id = newVideo.id || `vid_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  newVideo.updatedAt = now;
+  if (!newVideo.createdAt) newVideo.createdAt = now;
+
   const existingIdx = store.videos.findIndex((v) => v.id === newVideo.id);
-  if (existingIdx >= 0) {
-    store.videos[existingIdx] = newVideo;
-  } else {
-    store.videos.unshift(newVideo);
+  const previousVideo = existingIdx >= 0 ? store.videos[existingIdx] : null;
+  if (existingIdx >= 0) store.videos[existingIdx] = newVideo;
+  else store.videos.unshift(newVideo);
+
+  if (!saveData(store)) {
+    if (existingIdx >= 0) store.videos[existingIdx] = previousVideo;
+    else store.videos.shift();
+    return res.status(500).json({ success: false, error: 'Could not save video. Please retry.' });
   }
-  saveData(store);
-  res.json({ success: true, video: newVideo });
+  return res.json({ success: true, video: newVideo });
 });
 
 app.delete('/api/videos/:id', (req, res) => {
@@ -1098,19 +1129,36 @@ app.get('/api/schedules', (req, res) => {
 
 app.post('/api/schedules', (req, res) => {
   const newSchedule = req.body;
-  if (!newSchedule.id) {
-    newSchedule.id = `sch_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  if (!newSchedule || typeof newSchedule !== 'object' || Array.isArray(newSchedule)) {
+    return res.status(400).json({ success: false, error: 'A valid schedule object is required.' });
   }
-  newSchedule.updatedAt = new Date().toISOString();
+  const validDate = typeof newSchedule.scheduledDate === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(newSchedule.scheduledDate);
+  const validTime = typeof newSchedule.scheduledTime === 'string' && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(newSchedule.scheduledTime);
+  if (
+    typeof newSchedule.videoId !== 'string' || newSchedule.videoId.length === 0 || newSchedule.videoId.length > 120 ||
+    typeof newSchedule.videoTitle !== 'string' || newSchedule.videoTitle.trim().length === 0 || newSchedule.videoTitle.length > 200 ||
+    !['instagram-india', 'youtube-usa'].includes(newSchedule.channelId) ||
+    !validDate || !validTime ||
+    typeof newSchedule.timezone !== 'string' || newSchedule.timezone.length > 80 ||
+    !['pending', 'ready_for_upload', 'published'].includes(newSchedule.status) ||
+    (newSchedule.id !== undefined && (typeof newSchedule.id !== 'string' || newSchedule.id.length > 120))
+  ) {
+    return res.status(400).json({ success: false, error: 'Schedule details are invalid. Check video, channel, date, time, timezone, and status.' });
+  }
 
+  newSchedule.id = newSchedule.id || `sch_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  newSchedule.updatedAt = new Date().toISOString();
   const existingIdx = store.schedules.findIndex((s) => s.id === newSchedule.id);
-  if (existingIdx >= 0) {
-    store.schedules[existingIdx] = newSchedule;
-  } else {
-    store.schedules.push(newSchedule);
+  const previousSchedule = existingIdx >= 0 ? store.schedules[existingIdx] : null;
+  if (existingIdx >= 0) store.schedules[existingIdx] = newSchedule;
+  else store.schedules.push(newSchedule);
+
+  if (!saveData(store)) {
+    if (existingIdx >= 0) store.schedules[existingIdx] = previousSchedule;
+    else store.schedules.pop();
+    return res.status(500).json({ success: false, error: 'Could not save schedule. Please retry.' });
   }
-  saveData(store);
-  res.json({ success: true, schedule: newSchedule });
+  return res.json({ success: true, schedule: newSchedule });
 });
 
 app.delete('/api/schedules/:id', (req, res) => {
