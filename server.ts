@@ -58,6 +58,8 @@ app.post('/api/auth/login', (req, res) => {
 app.post('/api/auth/logout', (req, res) => { const id = getSessionId(req); if (id) sessions.delete(id); res.setHeader('Set-Cookie', SESSION_COOKIE + '=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + (process.env.NODE_ENV === 'production' ? '; Secure' : '')); return res.json({ success: true }); });
 app.use((req, res, next) => {
   if (!AUTH_ENABLED || req.path === '/api/auth/status' || req.path === '/api/auth/login') return next();
+  const protectedPath = req.path.startsWith('/api/') || req.path === '/exports' || req.path.startsWith('/exports/');
+  if (!protectedPath) return next();
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin) { try { if (new URL(req.headers.origin).host !== req.headers.host) return res.status(403).json({ error: 'Cross-origin request blocked.' }); } catch { return res.status(403).json({ error: 'Invalid request origin.' }); } }
   const id = getSessionId(req); const expiresAt = id ? sessions.get(id) : undefined;
   if (!id || !expiresAt || expiresAt <= Date.now()) { if (id) sessions.delete(id); return res.status(401).json({ success: false, error: 'Authentication required.' }); }
