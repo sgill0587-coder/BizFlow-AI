@@ -805,12 +805,14 @@ app.post('/api/convert-to-mp4', async (req, res) => {
 
     let encodedVideo = videoBase64;
     if (videoBase64.startsWith('data:')) {
-      const commaIndex = videoBase64.indexOf(',');
-      const metadata = commaIndex >= 0 ? videoBase64.slice(0, commaIndex) : '';
-      if (!/^data:video\/webm(?:;[^,]*)?;base64$/i.test(metadata)) {
+      // Use the final ;base64, delimiter so MediaRecorder codec labels containing
+      // commas (for example, video/webm;codecs=vp9,opus) remain supported.
+      const markerIndex = videoBase64.toLowerCase().lastIndexOf(';base64,');
+      const metadata = markerIndex >= 0 ? videoBase64.slice(0, markerIndex + 7) : '';
+      if (!/^data:video\/webm(?:;[^]*)?;base64$/i.test(metadata)) {
         return res.status(400).json({ error: 'Only Base64-encoded WebM recordings are supported.' });
       }
-      encodedVideo = videoBase64.slice(commaIndex + 1);
+      encodedVideo = videoBase64.slice(markerIndex + 8);
     }
     if (
       encodedVideo.length > 40 * 1024 * 1024 ||
