@@ -223,15 +223,22 @@ export async function fetchVideos(): Promise<VideoItem[]> {
     const res = await fetch('/api/videos');
     if (!res.ok) throw new Error('Failed to fetch videos from server');
     const data = await res.json();
-    if (data.videos && data.videos.length > 0) {
-      return data.videos;
+    if (!Array.isArray(data?.videos)) {
+      throw new Error('Invalid videos response from server');
     }
-    // Return sample videos if empty
-    return SAMPLE_VIDEOS;
+    // An empty server list is valid; do not resurrect sample records.
+    return data.videos;
   } catch (err) {
     console.warn('Backend fetch failed, falling back to local store', err);
-    const local = localStorage.getItem('vidpulse_videos');
-    return local ? JSON.parse(local) : SAMPLE_VIDEOS;
+    try {
+      const local = localStorage.getItem('vidpulse_videos');
+      if (!local) return SAMPLE_VIDEOS;
+      const parsed: unknown = JSON.parse(local);
+      return Array.isArray(parsed) ? (parsed as VideoItem[]) : SAMPLE_VIDEOS;
+    } catch (storageError) {
+      console.warn('Local video cache is unavailable or invalid', storageError);
+      return SAMPLE_VIDEOS;
+    }
   }
 }
 
@@ -244,6 +251,7 @@ export async function saveVideo(video: VideoItem): Promise<VideoItem> {
     });
     if (!res.ok) throw new Error('Failed to save video on server');
     const data = await res.json();
+    if (!data?.video) throw new Error('Invalid save response from server');
     return data.video;
   } catch (err) {
     console.warn('Backend save failed, saving to localStorage', err);
@@ -261,14 +269,20 @@ export async function saveVideo(video: VideoItem): Promise<VideoItem> {
 
 export async function deleteVideo(id: string): Promise<boolean> {
   try {
-    await fetch(`/api/videos/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to delete video on server');
     return true;
   } catch (err) {
     console.warn('Backend delete failed, removing locally', err);
-    const localVideos: VideoItem[] = JSON.parse(localStorage.getItem('vidpulse_videos') || '[]');
-    const filtered = localVideos.filter((v) => v.id !== id);
-    localStorage.setItem('vidpulse_videos', JSON.stringify(filtered));
-    return true;
+    try {
+      const localVideos: VideoItem[] = JSON.parse(localStorage.getItem('vidpulse_videos') || '[]');
+      const filtered = localVideos.filter((v) => v.id !== id);
+      localStorage.setItem('vidpulse_videos', JSON.stringify(filtered));
+      return true;
+    } catch (storageError) {
+      console.error('Unable to delete video from local storage', storageError);
+      return false;
+    }
   }
 }
 
