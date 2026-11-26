@@ -716,15 +716,62 @@ app.post('/api/generate-tts', async (req, res) => {
 // 4b. Generate Full MP4 Video with Gemini AI Voiceover, 9:16 Visuals & Subtitles
 app.post('/api/generate-mp4-video', async (req, res) => {
   try {
-    const { video, voicePreference, bgmStyle, bgmVolume } = req.body;
-    if (!video || !video.scenes || video.scenes.length === 0) {
-      return res.status(400).json({ error: 'Valid video with scenes is required for MP4 rendering.' });
+    const { video, voicePreference, bgmStyle, bgmVolume } = req.body || {};
+    if (!video || typeof video !== 'object' || Array.isArray(video) || !Array.isArray(video.scenes)) {
+      return res.status(400).json({ error: 'A video object with a scenes array is required for MP4 rendering.' });
+    }
+    if (!['instagram-india', 'youtube-usa'].includes(video.channelId)) {
+      return res.status(400).json({ error: 'Unsupported video channel.' });
+    }
+    if (video.scenes.length < 1 || video.scenes.length > 10) {
+      return res.status(400).json({ error: 'MP4 rendering supports between 1 and 10 scenes.' });
+    }
+    if (typeof video.title !== 'string' || video.title.length > 120) {
+      return res.status(400).json({ error: 'Video title must be a string of 120 characters or fewer.' });
     }
 
-    const renderResult = await generateMp4Video(video, {
-      voicePreference,
-      bgmStyle,
-      bgmVolume,
+    let previousStart = -1;
+    let maxSceneEnd = 0;
+    for (const [index, scene] of video.scenes.entries()) {
+      if (!scene || typeof scene !== 'object' || Array.isArray(scene)) {
+        return res.status(400).json({ error: `Scene ${index + 1} is invalid.` });
+      }
+      const { startSec, endSec, narration, visualDescription, captionHighlight } = scene;
+      if (
+        !Number.isFinite(startSec) ||
+        !Number.isFinite(endSec) ||
+        startSec < 0 ||
+        endSec <= startSec ||
+        endSec > 90 ||
+        startSec < previousStart
+      ) {
+        return res.status(400).json({ error: `Scene ${index + 1} has invalid or out-of-order timing.` });
+      }
+      if (
+        typeof narration !== 'string' || narration.trim().length === 0 || narration.length > 1200 ||
+        typeof visualDescription !== 'string' || visualDescription.length > 800 ||
+        typeof captionHighlight !== 'string' || captionHighlight.length > 100
+      ) {
+        return res.status(400).json({ error: `Scene ${index + 1} contains missing or oversized text.` });
+      }
+      previousStart = startSec;
+      maxSceneEnd = Math.max(maxSceneEnd, endSec);
+    }
+
+    const safeVideo = {
+      ...video,
+      title: video.title.trim(),
+      estimatedDurationSec: maxSceneEnd,
+    };
+    const allowedVoices = ['Kore', 'Puck', 'Zephyr', 'Aoede', 'Fenrir'];
+    const safeVoicePreference = allowedVoices.includes(voicePreference) ? voicePreference : undefined;
+    const safeBgmStyle = ['lofi-groove', 'trap-hustle', 'deep-tech', 'none'].includes(bgmStyle) ? bgmStyle : 'none';
+    const safeBgmVolume = Number.isFinite(bgmVolume) ? Math.min(0.5, Math.max(0, bgmVolume)) : 0.2;
+
+    const renderResult = await generateMp4Video(safeVideo, {
+      voicePreference: safeVoicePreference,
+      bgmStyle: safeBgmStyle,
+      bgmVolume: safeBgmVolume,
       aiInstance: ai,
       exportsDir: EXPORTS_DIR,
     });
@@ -751,12 +798,36 @@ app.post('/api/generate-mp4-video', async (req, res) => {
 // 4c. Transcode Client-Recorded WebM to Universal MP4
 app.post('/api/convert-to-mp4', async (req, res) => {
   try {
-    const { videoBase64, title } = req.body;
-    if (!videoBase64) {
-      return res.status(400).json({ error: 'Base64 video data is required.' });
+    const { videoBase64, title } = req.body || {};
+    if (typeof videoBase64 !== 'string' || videoBase64.length === 0) {
+      return res.status(400).json({ error: 'Base64 WebM video data is required.' });
     }
 
-    const buffer = Buffer.from(videoBase64.replace(/^data:video\/\w+;base64,/, ''), 'base64');
+    let encodedVideo = videoBase64;
+    if (videoBase64.startsWith('data:')) {
+      const commaIndex = videoBase64.indexOf(',');
+      const metadata = commaIndex >= 0 ? videoBase64.slice(0, commaIndex) : '';
+      if (!/^data:video\/webm(?:;[^,]*)?;base64$/i.test(metadata)) {
+        return res.status(400).json({ error: 'Only Base64-encoded WebM recordings are supported.' });
+      }
+      encodedVideo = videoBase64.slice(commaIndex + 1);
+    }
+    if (
+      encodedVideo.length > 40 * 1024 * 1024 ||
+      encodedVideo.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encodedVideo)
+    ) {
+      return res.status(400).json({ error: 'Video data is malformed or exceeds the 30 MB upload limit.' });
+    }
+
+    const buffer = Buffer.from(encodedVideo, 'base64');
+    if (buffer.length < 4 || buffer.length > 30 * 1024 * 1024 || buffer.toString('hex', 0, 4) !== '1a45dfa3') {
+      return res.status(400).json({ error: 'The uploaded file is not a valid WebM recording or exceeds 30 MB.' });
+    }
+    if (title !== undefined && (typeof title !== 'string' || title.length > 120)) {
+      return res.status(400).json({ error: 'Video title must be a string of 120 characters or fewer.' });
+    }
+
     const result = await convertWebmToMp4(buffer, EXPORTS_DIR, title);
 
     return res.json({
@@ -943,7 +1014,7 @@ app.get('/api/platform-status', (req, res) => {
       },
     },
     publicationPolicy:
-      'Strict Zero-Simulation Policy: Videos are only marked as "Published" when either an authentic platform API response is received or a verified live URL is confirmed.',
+      'Strict Zero-Simulation Policy: Videos are only marked as Published after an authentic platform API confirms the upload. URL format validation alone never confirms publication.',
   });
 });
 
