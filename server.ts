@@ -843,40 +843,52 @@ app.post('/api/verify-publish-url', (req, res) => {
     return res.status(400).json({ error: 'Live URL is required for verification.' });
   }
 
-  let isValid = false;
-  let detectedPlatform = '';
-  let postId = '';
-
   const cleanUrl = liveUrl.trim();
+  let parsedUrl: URL;
 
-  if (cleanUrl.includes('instagram.com/reel/') || cleanUrl.includes('instagram.com/p/')) {
-    detectedPlatform = 'instagram';
-    const match = cleanUrl.match(/instagram\.com\/(?:reel|p)\/([A-Za-z0-9_-]+)/);
-    postId = match ? match[1] : '';
-    isValid = !!postId;
-  } else if (cleanUrl.includes('youtube.com/shorts/') || cleanUrl.includes('youtu.be/')) {
-    detectedPlatform = 'youtube';
-    const match =
-      cleanUrl.match(/youtube\.com\/shorts\/([A-Za-z0-9_-]+)/) ||
-      cleanUrl.match(/youtu\.be\/([A-Za-z0-9_-]+)/);
-    postId = match ? match[1] : '';
-    isValid = !!postId;
+  try {
+    parsedUrl = new URL(cleanUrl);
+  } catch {
+    return res.status(400).json({ success: false, error: 'Please enter a valid HTTPS platform URL.' });
   }
 
-  if (!isValid) {
+  if (parsedUrl.protocol !== 'https:') {
+    return res.status(400).json({ success: false, error: 'Only HTTPS publication URLs are accepted.' });
+  }
+
+  const hostname = parsedUrl.hostname.toLowerCase();
+  const isInstagramHost = hostname === 'instagram.com' || hostname === 'www.instagram.com';
+  const isYouTubeHost = hostname === 'youtube.com' || hostname === 'www.youtube.com' || hostname === 'm.youtube.com' || hostname === 'youtu.be';
+  const requestedPlatform = platform === 'instagram' || platform === 'youtube' ? platform : '';
+
+  if (!requestedPlatform || (requestedPlatform === 'instagram' && !isInstagramHost) || (requestedPlatform === 'youtube' && !isYouTubeHost)) {
+    return res.status(400).json({ success: false, error: 'The URL host does not match the selected publishing platform.' });
+  }
+
+  let postId = '';
+  if (requestedPlatform === 'instagram') {
+    const match = parsedUrl.pathname.match(/^\/(?:reel|p)\/([A-Za-z0-9_-]+)\/?$/);
+    postId = match?.[1] || '';
+  } else if (hostname === 'youtu.be') {
+    const match = parsedUrl.pathname.match(/^\/([A-Za-z0-9_-]+)\/?$/);
+    postId = match?.[1] || '';
+  } else {
+    const match = parsedUrl.pathname.match(/^\/shorts\/([A-Za-z0-9_-]+)\/?$/);
+    postId = match?.[1] || '';
+  }
+
+  if (!postId) {
     return res.status(400).json({
       success: false,
-      error:
-        'Invalid live URL format. Please provide a valid Instagram Reel (instagram.com/reel/...) or YouTube Short (youtube.com/shorts/...) link.',
+      error: 'Unsupported link format. Use an Instagram Reel/post URL or a YouTube Shorts URL.',
     });
   }
 
-  // Update video in store if videoId provided
+  // This endpoint validates URL structure only. It does not query the platform,
+  // so it must never mark a post as published or claim that the post is live.
   if (videoId) {
     const video = store.videos.find((v) => v.id === videoId);
     if (video) {
-      video.publicationStatus = 'published';
-      video.verifiedAt = new Date().toISOString();
       video.liveUrl = cleanUrl;
       video.platformPostId = postId;
       saveData(store);
@@ -885,12 +897,11 @@ app.post('/api/verify-publish-url', (req, res) => {
 
   return res.json({
     success: true,
-    verified: true,
-    platform: detectedPlatform,
+    verified: false,
+    platform: requestedPlatform,
     postId,
     liveUrl: cleanUrl,
-    verifiedAt: new Date().toISOString(),
-    message: `Publication strictly verified! Live on ${detectedPlatform.toUpperCase()} (${postId}).`,
+    message: 'Link format validated. VidPulse cannot confirm that the post exists or is publicly live; publication status has not been changed.',
   });
 });
 
