@@ -89,8 +89,12 @@ export const ContentTracker: React.FC<ContentTrackerProps> = ({
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirm('Are you sure you want to delete this video project?')) {
-      await deleteVideo(id);
-      onVideoDeleted(id);
+      const deleted = await deleteVideo(id);
+      if (deleted) {
+        onVideoDeleted(id);
+      } else {
+        window.alert('The video could not be deleted from the server. Please try again.');
+      }
     }
   };
 
