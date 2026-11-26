@@ -330,12 +330,25 @@ app.post('/api/generate-content', async (req, res) => {
       category,
       tone,
       targetDurationSec = 35,
-    } = req.body;
+    } = req.body || {};
 
-    if (!topic) {
-      return res.status(400).json({ error: 'Topic is required.' });
+    if (typeof topic !== 'string' || topic.trim().length === 0 || topic.length > 300) {
+      return res.status(400).json({ error: 'Topic is required and must be 300 characters or fewer.' });
+    }
+    if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
+      return res.status(400).json({ error: 'A supported channelId is required.' });
+    }
+    if (!Number.isInteger(targetDurationSec) || targetDurationSec < 30 || targetDurationSec > 45) {
+      return res.status(400).json({ error: 'Target duration must be a whole number between 30 and 45 seconds.' });
+    }
+    if (category !== undefined && (typeof category !== 'string' || category.length > 80)) {
+      return res.status(400).json({ error: 'Category must be 80 characters or fewer.' });
+    }
+    if (tone !== undefined && (typeof tone !== 'string' || tone.length > 80)) {
+      return res.status(400).json({ error: 'Tone must be 80 characters or fewer.' });
     }
 
+    const safeTopic = topic.trim();
     const isIndia = channelId === 'instagram-india';
 
     const characterName = isIndia ? 'Kabir' : 'Alex';
@@ -360,7 +373,7 @@ Key rules for YouTube Shorts USA:
 - High visual momentum, 9:16 vertical shorts format.
 - Must provide a storyboard of 5 to 7 distinct narrative scenes that feature Alex with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`;
 
-    const prompt = `Create a viral 9:16 short video storyboard package on: "${topic}".
+    const prompt = `Create a viral 9:16 short video storyboard package on: "${safeTopic}".
 Starring Character: "${characterName}".
 Category: ${category || 'Money & Business'}.
 Tone: ${tone || 'High Energy & Actionable Storytelling'}.
@@ -478,7 +491,17 @@ Structure the response with:
 // 2. Generate 5 Proven Hook Formulas (Hook Lab)
 app.post('/api/generate-hooks', async (req, res) => {
   try {
-    const { channelId, topic, contextScript } = req.body;
+    const { channelId, topic, contextScript } = req.body || {};
+    if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
+      return res.status(400).json({ error: 'A supported channelId is required.' });
+    }
+    if (typeof topic !== 'string' || topic.trim().length === 0 || topic.length > 300) {
+      return res.status(400).json({ error: 'Topic is required and must be 300 characters or fewer.' });
+    }
+    if (contextScript !== undefined && (typeof contextScript !== 'string' || contextScript.length > 3000)) {
+      return res.status(400).json({ error: 'Context script must be 3,000 characters or fewer.' });
+    }
+    const safeTopic = topic.trim();
     const isIndia = channelId === 'instagram-india';
 
     const systemInstruction = `You are a viral retention specialist for short form video (Instagram Reels and YouTube Shorts).
@@ -498,7 +521,7 @@ ${
 - Each hook must take 3 to 5 seconds to speak (under 18 words).
 - Provide predicted retention rating (1 to 100) and rationale.`;
 
-    const prompt = `Topic: "${topic}".
+    const prompt = `Topic: "${safeTopic}".
 ${contextScript ? `Context Script: "${contextScript.slice(0, 300)}..."` : ''}
 
 Generate 5 hook options conforming to the 5 formulas.`;
@@ -567,7 +590,17 @@ Generate 5 hook options conforming to the 5 formulas.`;
 // 3. Generate Daily Video Ideas
 app.post('/api/generate-ideas', async (req, res) => {
   try {
-    const { channelId, niche, count = 6 } = req.body;
+    const { channelId, niche, count = 6 } = req.body || {};
+    if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
+      return res.status(400).json({ error: 'A supported channelId is required.' });
+    }
+    if (!Number.isInteger(count) || count < 1 || count > 10) {
+      return res.status(400).json({ error: 'Idea count must be a whole number between 1 and 10.' });
+    }
+    if (niche !== undefined && (typeof niche !== 'string' || niche.length > 160)) {
+      return res.status(400).json({ error: 'Niche must be 160 characters or fewer.' });
+    }
+    const safeNiche = typeof niche === 'string' && niche.trim() ? niche.trim() : 'Trending Money & Business Stories';
     const isIndia = channelId === 'instagram-india';
 
     const systemInstruction = isIndia
@@ -581,7 +614,7 @@ Focus on: Company secrets & unit economics (Costco, Apple, Nvidia, Amazon, Nike)
 Tone: Punchy American business storytelling.`;
 
     const prompt = `Generate ${count} original daily video ideas for ${channelId}.
-Category/Niche focus: ${niche || 'Trending Money & Business Stories'}.
+Category/Niche focus: ${safeNiche}.
 
 Each idea must have:
 - title: catchy headline
