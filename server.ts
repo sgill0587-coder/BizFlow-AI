@@ -32,10 +32,16 @@ function safeEqual(a: string, b: string): boolean { const left = Buffer.from(a);
 function getSessionId(req: express.Request): string | null {
   const raw = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(SESSION_COOKIE + '='));
   if (!raw) return null;
-  const token = decodeURIComponent(raw.slice(SESSION_COOKIE.length + 1));
+  let token: string;
+  try {
+    token = decodeURIComponent(raw.slice(SESSION_COOKIE.length + 1));
+  } catch {
+    return null;
+  }
   const separator = token.lastIndexOf('.');
   if (separator < 1) return null;
   const id = token.slice(0, separator);
+  if (!/^[a-f0-9]{64}$/.test(id)) return null;
   return safeEqual(token.slice(separator + 1), signSession(id)) ? id : null;
 }
 app.get('/api/auth/status', (req, res) => {
@@ -46,7 +52,10 @@ app.get('/api/auth/status', (req, res) => {
 });
 app.post('/api/auth/login', (req, res) => {
   if (!AUTH_ENABLED) return res.json({ success: true });
-  const ip = req.ip || req.socket.remoteAddress || 'unknown'; const now = Date.now(); const prior = loginAttempts.get(ip);
+  const ip = req.ip || req.socket.remoteAddress || 'unknown'; const now = Date.now();
+  for (const [sessionId, expiry] of sessions) if (expiry <= now) sessions.delete(sessionId);
+  for (const [attemptIp, entry] of loginAttempts) if (entry.resetAt <= now) loginAttempts.delete(attemptIp);
+  const prior = loginAttempts.get(ip);
   if (prior && prior.resetAt > now && prior.count >= 10) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
   const password = req.body?.password;
   if (typeof password !== 'string' || !safeEqual(password, ADMIN_PASSWORD)) { const entry = prior && prior.resetAt > now ? prior : { count: 0, resetAt: now + 900000 }; entry.count += 1; loginAttempts.set(ip, entry); return res.status(401).json({ error: 'Incorrect password.' }); }
@@ -60,7 +69,19 @@ app.use((req, res, next) => {
   if (!AUTH_ENABLED || req.path === '/api/auth/status' || req.path === '/api/auth/login') return next();
   const protectedPath = req.path.startsWith('/api/') || req.path === '/exports' || req.path.startsWith('/exports/');
   if (!protectedPath) return next();
-  if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin) { try { if (new URL(req.headers.origin).host !== req.headers.host) return res.status(403).json({ error: 'Cross-origin request blocked.' }); } catch { return res.status(403).json({ error: 'Invalid request origin.' }); } }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    if (process.env.NODE_ENV === 'production' && !req.headers.origin) return res.status(403).json({ error: 'Request origin is required.' });
+    if (req.headers.origin) {
+      try {
+        const origin = new URL(req.headers.origin);
+        if (origin.host !== req.headers.host || (process.env.NODE_ENV === 'production' && origin.protocol !== 'https:')) {
+          return res.status(403).json({ error: 'Cross-origin request blocked.' });
+        }
+      } catch {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+    }
+  }
   const id = getSessionId(req); const expiresAt = id ? sessions.get(id) : undefined;
   if (!id || !expiresAt || expiresAt <= Date.now()) { if (id) sessions.delete(id); return res.status(401).json({ success: false, error: 'Authentication required.' }); }
   return next();
@@ -1363,11 +1384,11 @@ app.all('/api/*', (req, res) => {
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (req.path.startsWith('/api')) {
     console.error('[API Error Caught]', err);
-    return res.status(err.status || 500).json({
+    const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+    return res.status(status).json({
       success: false,
-      error: err.message || 'An unexpected internal server error occurred.',
-      isTemporary: true,
-      originalMessage: err.stack || String(err),
+      error: status === 500 ? 'An unexpected internal server error occurred.' : (err.message || 'Invalid request.'),
+      isTemporary: status === 500 || status === 503,
     });
   }
   next(err);
