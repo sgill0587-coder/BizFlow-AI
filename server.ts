@@ -730,7 +730,7 @@ app.post('/api/generate-mp4-video', async (req, res) => {
       return res.status(400).json({ error: 'Video title must be a string of 120 characters or fewer.' });
     }
 
-    let previousStart = -1;
+    let previousEnd = 0;
     let maxSceneEnd = 0;
     for (const [index, scene] of video.scenes.entries()) {
       if (!scene || typeof scene !== 'object' || Array.isArray(scene)) {
@@ -743,7 +743,7 @@ app.post('/api/generate-mp4-video', async (req, res) => {
         startSec < 0 ||
         endSec <= startSec ||
         endSec > 90 ||
-        startSec < previousStart
+        startSec < previousEnd
       ) {
         return res.status(400).json({ error: `Scene ${index + 1} has invalid or out-of-order timing.` });
       }
@@ -754,7 +754,7 @@ app.post('/api/generate-mp4-video', async (req, res) => {
       ) {
         return res.status(400).json({ error: `Scene ${index + 1} contains missing or oversized text.` });
       }
-      previousStart = startSec;
+      previousEnd = endSec;
       maxSceneEnd = Math.max(maxSceneEnd, endSec);
     }
 
