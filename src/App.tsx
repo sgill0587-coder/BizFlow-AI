@@ -58,6 +58,7 @@ export default function App() {
 
   // Load videos on mount
   useEffect(() => {
+    if (!authenticated) return;
     fetchVideos().then((loaded) => {
       setVideos(loaded);
       // Set active video matching current channel
@@ -68,7 +69,7 @@ export default function App() {
         setActiveVideo(loaded[0]);
       }
     });
-  }, []);
+  }, [authenticated]);
 
   // When channel switches, automatically set active video to that channel's video
   const handleSelectChannel = (channelId: ChannelId) => {
