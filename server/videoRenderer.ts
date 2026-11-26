@@ -470,7 +470,7 @@ export async function generateMp4Video(
 
       try {
         execFileSync('ffmpeg', [
-          '-y', '-f', 'lavfi', '-i', `aevalsrc=${bgmFormula}:s=44100:d=${durationSec}`,
+          '-y', '-f', 'lavfi', '-i', `aevalsrc='${bgmFormula}':s=44100:d=${durationSec}`,
           '-filter:a', `volume=${bgmVolume}`, bgmPath,
         ], { stdio: 'ignore' });
       } catch (bgmErr) {
