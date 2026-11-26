@@ -268,22 +268,31 @@ export async function saveVideo(video: VideoItem): Promise<VideoItem> {
 }
 
 export async function deleteVideo(id: string): Promise<boolean> {
+  let response: Response;
   try {
-    const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Failed to delete video on server');
-    return true;
+    response = await fetch(`/api/videos/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch (err) {
-    console.warn('Backend delete failed, removing locally', err);
+    // Offline mode: update the local cache only when the server cannot be reached.
+    console.warn('Backend delete unavailable, removing from local cache', err);
     try {
       const localVideos: VideoItem[] = JSON.parse(localStorage.getItem('vidpulse_videos') || '[]');
-      const filtered = localVideos.filter((v) => v.id !== id);
-      localStorage.setItem('vidpulse_videos', JSON.stringify(filtered));
+      localStorage.setItem(
+        'vidpulse_videos',
+        JSON.stringify(localVideos.filter((video) => video.id !== id))
+      );
       return true;
     } catch (storageError) {
       console.error('Unable to delete video from local storage', storageError);
       return false;
     }
   }
+
+  // A server-side failure must not be reported as a successful deletion.
+  if (!response.ok) {
+    console.error('Backend rejected video deletion:', response.status);
+    return false;
+  }
+  return true;
 }
 
 export interface ApiError extends Error {
