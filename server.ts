@@ -513,8 +513,12 @@ function validateGeneratedVideo(data: any, channelId: string, targetDurationSec:
   if (data.channel !== undefined && data.channel !== channelId) {
     throw invalidGeminiOutput('Generated script channel does not match the requested channel. Please retry.');
   }
-  if (!Array.isArray(data.scenes) || data.scenes.length < 5 || data.scenes.length > 7) {
-    throw invalidGeminiOutput('Generated script must contain between 5 and 7 scenes. Please retry.');
+  const minScenes = channelId === 'youtube-usa' ? 7 : 5;
+  const maxScenes = channelId === 'youtube-usa' ? 7 : 7;
+  if (!Array.isArray(data.scenes) || data.scenes.length < minScenes || data.scenes.length > maxScenes) {
+    throw invalidGeminiOutput(channelId === 'youtube-usa'
+      ? 'YouTube Shorts scripts must contain exactly 7 fast-paced scenes. Please retry.'
+      : 'Instagram scripts must contain between 5 and 7 scenes. Please retry.');
   }
   if (!Array.isArray(data.hashtags) || data.hashtags.length < 6 || data.hashtags.length > 10 ||
       data.hashtags.some((tag: unknown) => typeof tag !== 'string' || !tag.trim())) {
@@ -689,7 +693,7 @@ Structure the response with:
    - Scene 4: The Real Numbers / Data Proof (characterPose: 'chart_pointing')
    - Scene 5: The Compounding Flywheel / Scale (characterPose: 'celebrating_growth')
    - Scene 6: The Actionable Rule or Formula (characterPose: 'thinking_rule')
-   - Scene 7 (optional or 6th): The Takeaway & Call to Action (characterPose: 'cta_thumbsup')
+   - Scene 7: The Takeaway & Call to Action (characterPose: 'cta_thumbsup')
    
    Each scene must include:
    - sceneNumber (1, 2, 3...)
