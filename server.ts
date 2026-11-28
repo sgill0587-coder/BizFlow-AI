@@ -24,12 +24,18 @@ const AUTH_ENABLED = Boolean(ADMIN_PASSWORD && SESSION_SECRET);
 if (process.env.NODE_ENV === 'production' && !AUTH_ENABLED) throw new Error('ADMIN_PASSWORD and SESSION_SECRET must be configured in production.');
 if (AUTH_ENABLED && (ADMIN_PASSWORD.length < 12 || SESSION_SECRET.length < 32)) throw new Error('ADMIN_PASSWORD must be at least 12 characters and SESSION_SECRET at least 32 characters.');
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const sessions = new Map<string, number>();
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const SESSION_COOKIE = 'vidpulse_admin_session';
-function signSession(id: string): string { return createHmac('sha256', SESSION_SECRET).update(id).digest('hex'); }
-function safeEqual(a: string, b: string): boolean { const left = Buffer.from(a); const right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); }
-function getSessionId(req: express.Request): string | null {
+// Stateless signed sessions survive Render restarts and work across multiple instances.
+function signSession(id: string, expiresAt: number): string {
+  return createHmac('sha256', SESSION_SECRET).update(`${id}.${expiresAt}`).digest('hex');
+}
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+function getSession(req: express.Request): { id: string; expiresAt: number } | null {
   const raw = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(SESSION_COOKIE + '='));
   if (!raw) return null;
   let token: string;
@@ -38,33 +44,37 @@ function getSessionId(req: express.Request): string | null {
   } catch {
     return null;
   }
-  const separator = token.lastIndexOf('.');
-  if (separator < 1) return null;
-  const id = token.slice(0, separator);
-  if (!/^[a-f0-9]{64}$/.test(id)) return null;
-  return safeEqual(token.slice(separator + 1), signSession(id)) ? id : null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [id, expiryText, signature] = parts;
+  const expiresAt = Number(expiryText);
+  if (!/^[a-f0-9]{64}$/.test(id) || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return null;
+  if (!safeEqual(signature, signSession(id, expiresAt))) return null;
+  return { id, expiresAt };
 }
 app.get('/api/auth/status', (req, res) => {
   if (!AUTH_ENABLED) return res.json({ authEnabled: false, authenticated: true });
-  const id = getSessionId(req); const expiresAt = id ? sessions.get(id) : undefined;
-  if (!id || !expiresAt || expiresAt <= Date.now()) { if (id) sessions.delete(id); return res.json({ authEnabled: true, authenticated: false }); }
+  const session = getSession(req);
+  if (!session) return res.json({ authEnabled: true, authenticated: false });
   return res.json({ authEnabled: true, authenticated: true });
 });
 app.post('/api/auth/login', (req, res) => {
   if (!AUTH_ENABLED) return res.json({ success: true });
   const ip = req.ip || req.socket.remoteAddress || 'unknown'; const now = Date.now();
-  for (const [sessionId, expiry] of sessions) if (expiry <= now) sessions.delete(sessionId);
   for (const [attemptIp, entry] of loginAttempts) if (entry.resetAt <= now) loginAttempts.delete(attemptIp);
   const prior = loginAttempts.get(ip);
   if (prior && prior.resetAt > now && prior.count >= 10) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
   const password = req.body?.password;
   if (typeof password !== 'string' || !safeEqual(password, ADMIN_PASSWORD)) { const entry = prior && prior.resetAt > now ? prior : { count: 0, resetAt: now + 900000 }; entry.count += 1; loginAttempts.set(ip, entry); return res.status(401).json({ error: 'Incorrect password.' }); }
-  loginAttempts.delete(ip); const id = randomBytes(32).toString('hex'); sessions.set(id, now + SESSION_TTL_MS);
+  loginAttempts.delete(ip);
+  const id = randomBytes(32).toString('hex');
+  const expiresAt = now + SESSION_TTL_MS;
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', SESSION_COOKIE + '=' + id + '.' + signSession(id) + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (SESSION_TTL_MS / 1000) + secure);
+  const token = id + '.' + expiresAt + '.' + signSession(id, expiresAt);
+  res.setHeader('Set-Cookie', SESSION_COOKIE + '=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (SESSION_TTL_MS / 1000) + secure);
   return res.json({ success: true });
 });
-app.post('/api/auth/logout', (req, res) => { const id = getSessionId(req); if (id) sessions.delete(id); res.setHeader('Set-Cookie', SESSION_COOKIE + '=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + (process.env.NODE_ENV === 'production' ? '; Secure' : '')); return res.json({ success: true }); });
+app.post('/api/auth/logout', (_req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + (process.env.NODE_ENV === 'production' ? '; Secure' : '')); return res.json({ success: true }); });
 app.use((req, res, next) => {
   if (!AUTH_ENABLED || req.path === '/api/auth/status' || req.path === '/api/auth/login') return next();
   const protectedPath = req.path.startsWith('/api/') || req.path === '/exports' || req.path.startsWith('/exports/');
@@ -82,8 +92,7 @@ app.use((req, res, next) => {
       }
     }
   }
-  const id = getSessionId(req); const expiresAt = id ? sessions.get(id) : undefined;
-  if (!id || !expiresAt || expiresAt <= Date.now()) { if (id) sessions.delete(id); return res.status(401).json({ success: false, error: 'Authentication required.' }); }
+  if (!getSession(req)) return res.status(401).json({ success: false, error: 'Authentication required.' });
   return next();
 });
 
