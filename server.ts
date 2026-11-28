@@ -705,9 +705,7 @@ Structure the response with:
           }),
         ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
         { label: 'Generate Script Content', maxRetries: 0 }
-      );
-  
-  
+      ),
       new Promise<never>((_, reject) => {
         scriptTimeout = setTimeout(() => {
           const timeoutError: any = new Error('Script generation timed out after 18 seconds. Please retry; your topic and settings are preserved.');
