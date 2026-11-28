@@ -372,8 +372,9 @@ export async function generateMp4Video(
     let hasVoiceover = false;
 
     console.log(`[VideoRenderer] Requesting TTS voiceover (${voiceName}) for video: "${video.title}"`);
+    let ttsTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const ttsResponse = await options.aiInstance.models.generateContent({
+      const ttsRequest = options.aiInstance.models.generateContent({
         model: 'gemini-3.8-flash-lite-tts',
         contents: [
           {
@@ -399,6 +400,20 @@ export async function generateMp4Video(
           },
         },
       });
+      // Keep the working Instagram flow unchanged. Prevent YouTube's TTS request
+      // from waiting indefinitely; the existing fallback audio can then finish the MP4.
+      const ttsResponse = isIndia
+        ? await ttsRequest
+        : await Promise.race([
+            ttsRequest,
+            new Promise<never>((_, reject) => {
+              ttsTimeout = setTimeout(
+                () => reject(new Error('YouTube voiceover timed out after 25 seconds. Using fallback audio.')),
+                25000
+              );
+            }),
+          ]);
+      if (ttsTimeout) clearTimeout(ttsTimeout);
 
       const base64Audio =
         ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
@@ -409,6 +424,7 @@ export async function generateMp4Video(
         console.log(`[VideoRenderer] AI voiceover generated successfully (${fs.statSync(voiceoverWavPath).size} bytes)`);
       }
     } catch (ttsErr: any) {
+      if (ttsTimeout) clearTimeout(ttsTimeout);
       console.warn(`[VideoRenderer] Gemini TTS temporarily unavailable (${ttsErr.message}), synthesizing clean tone fallback...`);
     }
 
