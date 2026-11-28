@@ -557,13 +557,26 @@ export async function generateMp4VideoAI(params: {
   voiceUsed: string;
   hasVoiceover: boolean;
 }> {
-  const res = await fetch('/api/generate-mp4-video', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
+  const controller = new AbortController();
+  const renderTimeout = setTimeout(() => controller.abort(), 180000);
 
-  return safeParseApiResponse(res, 'Failed to render MP4 video.');
+  try {
+    const res = await fetch('/api/generate-mp4-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+
+    return await safeParseApiResponse(res, 'Failed to render MP4 video.');
+  } catch (error: any) {
+    if (error?.name === 'AbortError') {
+      throw new Error('MP4 rendering took longer than 3 minutes. The request was stopped. Please check the Render server logs before retrying.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(renderTimeout);
+  }
 }
 
 export async function convertWebmToMp4AI(params: {
