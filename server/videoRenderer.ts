@@ -498,8 +498,8 @@ export async function generateMp4Video(
       ffmpegArgs.push('-map', '0:v', '-map', '1:a');
     }
     ffmpegArgs.push(
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '30', '-preset', 'fast',
-      '-crf', '22', '-c:a', 'aac', '-b:a', '192k', '-shortest', outputPath
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'ultrafast',
+      '-crf', '22', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', outputPath
     );
 
     console.log(`[VideoRenderer] Executing FFmpeg render into "${outputPath}"...`);
