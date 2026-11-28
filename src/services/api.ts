@@ -451,17 +451,53 @@ export async function generateDailyIdeasAI(params: {
   niche?: string;
   count?: number;
 }): Promise<DailyIdea[]> {
-  const res = await fetch('/api/generate-ideas', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
+  try {
+    const res = await fetch('/api/generate-ideas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
 
-  const result = await safeParseApiResponse<{ success: boolean; ideas: DailyIdea[] }>(
-    res,
-    'Failed to brainstorm ideas due to AI service unavailability.'
-  );
-  return result.ideas || [];
+    const result = await safeParseApiResponse<{ success: boolean; ideas: DailyIdea[] }>(
+      res,
+      'Failed to brainstorm ideas due to AI service unavailability.'
+    );
+    return result.ideas || [];
+  } catch (error: any) {
+    // Keep blank-topic creation automatic even when the API gateway or Gemini is
+    // temporarily unavailable. Never hide authentication or validation failures.
+    const isTemporary =
+      error?.isTemporary === true ||
+      [429, 500, 502, 503, 504].includes(Number(error?.status)) ||
+      error?.name === 'TypeError';
+    if (!isTemporary) throw error;
+
+    const indiaIdeas: DailyIdea[] = [
+      { id: 'local-in-1', title: 'Why India’s UPI QR Code Changed Small Businesses Forever', category: 'Indian Business', angle: 'How small merchants adopted digital payments at scale', targetAudience: 'Indian students, salaried viewers and small-business owners', hookSample: 'Aaj chhote dukaan wale bhi digital payment se business kaise badha rahe hain?', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-in-2', title: 'The Hidden Business Model Behind India’s 10-Minute Delivery Race', category: 'Startup & Founder Stories', angle: 'Convenience, delivery costs and unit economics', targetAudience: 'Indian startup and business-curious viewers', hookSample: '10 minute delivery companies actually paisa kaise banati hain?', estimatedViewsTier: 'Viral (1M+)' },
+      { id: 'local-in-3', title: 'SIP vs Keeping Cash: What Compounding Can Change Over 10 Years', category: 'Money & Wealth Hacks', angle: 'Explain compounding with a simple rupee example without promising returns', targetAudience: 'Indian first-time investors and young earners', hookSample: 'Har mahine thoda invest karne se 10 saal mein kya farak pad sakta hai?', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-in-4', title: 'How Zerodha Built a Brokerage Business Without Traditional Branches', category: 'Company Unit Economics', angle: 'Technology, low costs and customer-led growth', targetAudience: 'Indian finance and startup viewers', hookSample: 'Zerodha ne traditional brokerage ka game kaise badla?', estimatedViewsTier: 'Viral (1M+)' },
+      { id: 'local-in-5', title: 'Why Your Salary Disappears Before Month-End: The 3-Bucket Budget', category: 'Saving & Compounding', angle: 'A practical needs, savings and wants budgeting framework', targetAudience: 'Indian salaried professionals and young adults', hookSample: 'Salary aate hi khatam ho jaati hai? Ye 3-bucket rule samjho.', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-in-6', title: 'How a Small Indian D2C Brand Builds Trust Without Huge Ads', category: 'Startup & Founder Stories', angle: 'Community, repeat customers and smart distribution', targetAudience: 'Indian founders and aspiring entrepreneurs', hookSample: 'Bina crore ke ads ke ek chhota brand trust kaise banata hai?', estimatedViewsTier: 'Steady Compounder (100K)' },
+    ];
+    const usaIdeas: DailyIdea[] = [
+      { id: 'local-us-1', title: 'The $1.50 Costco Hot Dog: A Masterclass in Loss-Leader Pricing', category: 'Company Unit Economics', angle: 'How a low-price item can strengthen customer loyalty and store traffic', targetAudience: 'US business, retail and personal-finance viewers', hookSample: 'Why has Costco refused to raise its hot dog price for decades?', estimatedViewsTier: 'Viral (1M+)' },
+      { id: 'local-us-2', title: 'How Dollar Stores Make Money on Tiny Margins', category: 'Company Unit Economics', angle: 'Product mix, inventory turns and neighborhood convenience', targetAudience: 'American business-curious viewers', hookSample: 'How does a store make money selling so many things for just a few dollars?', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-us-3', title: 'Roth IRA vs Regular Savings: Understanding Long-Term Compounding', category: 'Money & Wealth Hacks', angle: 'Explain tax treatment and compounding without guaranteeing returns', targetAudience: 'US young professionals and beginner investors', hookSample: 'What makes a Roth IRA different from simply leaving money in a bank account?', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-us-4', title: 'Why Trader Joe’s Keeps Its Stores Small', category: 'Startup & Founder Stories', angle: 'Private labels, focused assortment and customer experience', targetAudience: 'US retail and entrepreneurship viewers', hookSample: 'Why does Trader Joe’s avoid looking like a giant supermarket?', estimatedViewsTier: 'High Reach (500K)' },
+      { id: 'local-us-5', title: 'The Subscription Trap: How Free Trials Turn Into Recurring Revenue', category: 'Saving & Compounding', angle: 'Recurring billing, retention and consumer awareness', targetAudience: 'American consumers and business viewers', hookSample: 'That free trial may be worth more to the company than you think.', estimatedViewsTier: 'Steady Compounder (100K)' },
+      { id: 'local-us-6', title: 'How Costco’s Membership Model Creates Predictable Revenue', category: 'Company Unit Economics', angle: 'Membership fees, renewal behavior and retail economics', targetAudience: 'US startup and business-curious viewers', hookSample: 'What if a retailer made money before you even bought anything?', estimatedViewsTier: 'Viral (1M+)' },
+    ];
+    const pool = params.channelId === 'instagram-india' ? indiaIdeas : usaIdeas;
+    const count = Math.max(1, Math.min(params.count || 1, pool.length));
+    const offset = Math.floor(Date.now() / 1000) % pool.length;
+    const ideas = Array.from({ length: count }, (_, index) => {
+      const idea = pool[(offset + index) % pool.length];
+      return { ...idea, id: `${idea.id}-${Date.now()}-${index}` };
+    });
+    console.warn('[generateDailyIdeasAI] Using channel-specific local fallback topics after temporary AI/API failure.');
+    return ideas;
+  }
 }
 
 export async function verifyPublishUrl(params: {
