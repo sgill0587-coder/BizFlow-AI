@@ -444,6 +444,59 @@ function requireNonEmptyString(value: unknown, field: string): void {
   }
 }
 
+function buildLocalFallbackVideo(topic: string, channelId: string, targetDurationSec: number): any {
+  const isIndia = channelId === 'instagram-india';
+  const characterName = isIndia ? 'Kabir' : 'Alex';
+  const narrationLines = isIndia
+    ? [
+        'Socho, ' + topic + ' ko samajhne ka ek simple tareeka hai.',
+        'Sabse pehle, is topic se judi asli problem ko pehchaano.',
+        'Phir samjho ki basic process ya mechanism kaise kaam karta hai.',
+        'Bina reliable source ke kisi number ko fact mat samjho.',
+        'Ek chhota practical step chuno aur uska result track karo.',
+        'Aaj hi try karo. Aise simple explainers ke liye follow karo.'
+      ]
+    : [
+        'Here is a simple way to understand ' + topic + '.',
+        'First, identify the real problem this topic is about.',
+        'Then understand the basic process behind how it works.',
+        'Never treat an unsourced number as a proven fact.',
+        'Choose one practical step and track the result.',
+        'Try it today, and follow for more clear business explainers.'
+      ];
+  const poses = ['hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'thinking_rule', 'cta_thumbsup'];
+  const emotions = ['curious', 'concerned', 'focused', 'analytical', 'confident', 'friendly'];
+  const highlights = isIndia
+    ? ['Simple breakdown', 'Asli problem', 'Kaise kaam karta hai', 'Facts verify karo', 'Ek practical step', 'Aaj hi try karo']
+    : ['Simple breakdown', 'Find the problem', 'Understand the process', 'Verify the facts', 'Take one step', 'Try it today'];
+  const scenes = narrationLines.map((narration, index) => ({
+    sceneNumber: index + 1,
+    startSec: Math.round(index * targetDurationSec / narrationLines.length),
+    endSec: Math.round((index + 1) * targetDurationSec / narrationLines.length),
+    characterPose: poses[index],
+    characterEmotion: emotions[index],
+    visualDescription: 'Vertical 9:16 business explainer. ' + characterName + ' presents "' + topic + '" using clean icons and simple motion graphics. Do not show fabricated statistics.',
+    narration,
+    captionHighlight: highlights[index],
+    metricCallout: index === 3 ? 'Verify the source' : 'Practical explainer'
+  }));
+  return {
+    title: (isIndia ? 'Samjho: ' : 'Understand: ') + topic,
+    hook: narrationLines[0],
+    characterName,
+    scenes,
+    description: (isIndia ? 'Is topic ka simple breakdown: ' : 'A simple breakdown of: ') + topic + '. Backup draft generated because AI service was temporarily unavailable. Verify topic-specific facts before publishing.',
+    hashtags: isIndia
+      ? ['#BusinessHindi', '#Hinglish', '#BusinessTips', '#LearnFinance', '#StartupIndia', '#ReelsIndia']
+      : ['#Business', '#Entrepreneurship', '#MoneyTips', '#BusinessEducation', '#YouTubeShorts', '#PersonalFinance'],
+    keyTakeaway: isIndia
+      ? 'Topic samjho, facts verify karo, aur ek practical step lo.'
+      : 'Understand the topic, verify the facts, and take one practical step.',
+    estimatedDurationSec: targetDurationSec,
+    channel: channelId
+  };
+}
+
 function validateGeneratedVideo(data: any, channelId: string, targetDurationSec: number): void {
   for (const field of ['title', 'hook', 'description', 'keyTakeaway']) {
     requireNonEmptyString(data[field], field);
@@ -723,6 +776,19 @@ Structure the response with:
   } catch (error: any) {
     console.error('Error generating video content:', error);
     const errInfo = formatGeminiErrorResponse(error);
+    if (errInfo.isTemporary) {
+      const fallback = buildLocalFallbackVideo(
+        req.body.topic.trim(),
+        req.body.channelId,
+        Number.isInteger(req.body.targetDurationSec) ? req.body.targetDurationSec : 35
+      );
+      validateGeneratedVideo(fallback, req.body.channelId, fallback.estimatedDurationSec);
+      return res.json({
+        success: true,
+        data: fallback,
+        notice: 'The AI service is temporarily unavailable. A backup draft was created; verify topic-specific facts before publishing.'
+      });
+    }
     return res.status(errInfo.status).json({
       success: false,
       error: errInfo.friendlyMessage,
