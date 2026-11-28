@@ -835,11 +835,12 @@ Generate 5 hook options conforming to the 5 formulas.`;
 
 // 3. Generate Daily Video Ideas
 app.post('/api/generate-ideas', async (req, res) => {
-  // Keep channelId available to the catch handler so automatic fallback can select
-  // the correct India/USA topic set even when Gemini fails.
+  // Keep request values available to the catch handler so local fallback ideas
+  // can still be returned when Gemini is temporarily unavailable.
   const channelId = req.body?.channelId;
+  const count = req.body?.count ?? 6;
   try {
-    const { niche, count = 6 } = req.body || {};
+    const { niche } = req.body || {};
     if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
       return res.status(400).json({ error: 'A supported channelId is required.' });
     }
