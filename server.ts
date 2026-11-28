@@ -639,11 +639,9 @@ Structure the response with:
 8. estimatedDurationSec: Number (${targetDurationSec}).
 9. channel: "${channelId}"`;
 
-    let ideaTimeout: ReturnType<typeof setTimeout> | undefined;
-    const response = await Promise.race([
-      callGeminiWithModelFallback(
-        (modelName) =>
-          ai.models.generateContent({
+    const response = await callGeminiWithModelFallback(
+      (modelName) =>
+        ai.models.generateContent({
           model: modelName,
           contents: prompt,
           config: {
@@ -861,9 +859,11 @@ Each idea must have:
 - estimatedViewsTier: 'Viral (1M+)' | 'High Reach (500K)' | 'Steady Compounder (100K)'
 - category: e.g., 'Unit Economics', 'Money Hack', 'Founder Story', 'Mistake to Avoid'`;
 
-    const response = await callGeminiWithModelFallback(
-      (modelName) =>
-        ai.models.generateContent({
+    let ideaTimeout: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([
+      callGeminiWithModelFallback(
+        (modelName) =>
+          ai.models.generateContent({
           model: modelName,
           contents: prompt,
           config: {
