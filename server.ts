@@ -648,16 +648,21 @@ Key rules for Instagram India:
 - Must provide 5 to 7 sequential scenes featuring Kabir with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`
       : `You are an elite YouTube Shorts storyboard director and financial storyteller for American viewers.
 Your videos star "Alex", an ambitious, fast-talking American tech & business entrepreneur in a modern blazer.
-Your scripts are spoken in natural, punchy, conversational AMERICAN ENGLISH (similar to Alex Hormozi or Graham Stephan).
+Your scripts are spoken in natural, punchy, conversational AMERICAN ENGLISH.
+Create a HYBRID style: viral short-form pacing combined with credible, polished business-documentary storytelling.
 Key rules for YouTube Shorts USA:
 - Must use US Dollar examples ($, e.g., $500/month, $50,000, $1 Million, $1.50).
 - Use US companies and dollar examples only when relevant; do not force brand mentions or outdated references.
-- Speak natural, concise American English; avoid corporate jargon, generic hype, and repetitive filler.
-- Total target video duration: ${targetDurationSec} seconds. Write narration that can be spoken clearly at a brisk but natural pace; aim for roughly 2.2–3 words per second, with short sentences and breathing room.
-- Build a clear story: surprising hook, relatable problem, simple mechanism, credible proof/example, practical takeaway, and concise CTA.
+- Use a sharp, specific 1-second opening hook; no greeting or setup.
+- Keep narration punchy and conversational at roughly 2.8–3.4 words per second, with short spoken phrases and no dead air.
+- Build a retention arc: hook, surprising twist, relatable problem, how the business model works, a defensible example, one practical takeaway, and a memorable CTA.
+- Make every scene deliver a new fact, visual reveal, question, contrast, or payoff. No repeated explanation.
+- Use pattern interrupts: contrast, reveal, quick question, unexpected comparison, or concise on-screen phrase every 1–2 seconds.
+- Visual direction must be concrete and cinematic: specify changing shot size, camera push/pull, foreground/background movement, product or business detail, and a visual transition into the next beat. Avoid generic static presenter shots.
+- Use concise on-screen caption phrases (2–5 words), not full paragraphs. Use bold visual metaphors and motion-graphic ideas that match the narration.
+- Target exactly 7 sequential scenes for a 30–45 second Short, each with one clear beat and a fast transition to the next.
 - Never invent statistics, revenue, dates, founder quotes, or causal claims. If a figure is uncertain or illustrative, label it as an example rather than a fact. Do not promise returns or present personalized financial advice.
-- Every scene must advance the story with one main spoken idea; avoid repeating the hook or takeaway.
-- Must provide 5 to 7 sequential scenes featuring Alex with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`;
+- Must provide 7 sequential scenes featuring Alex with explicit animated character poses ('hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'celebrating_growth', 'thinking_rule', 'cta_thumbsup').`;
 
     const prompt = `Create a viral 9:16 short video storyboard package on: "${safeTopic}".
 Starring Character: "${characterName}".
@@ -666,17 +671,18 @@ Tone: ${tone || 'High Energy & Actionable Storytelling'}.
 Target Duration: ${targetDurationSec} seconds (between 30 and 45 seconds).
 
 Narration quality requirements:
-- Keep spoken narration within a natural short-form pace (about 2.2–3 words per second overall); do not cram paragraphs into scenes.
+- Keep spoken narration within a natural short-form pace; do not cram paragraphs into scenes.
 - Make the first line specific and curiosity-driven, not a generic greeting.
 - Use concrete explanations and transitions so each scene naturally leads into the next.
 - Use only defensible facts. Never fabricate precise metrics, dates, quotations, or financial outcomes; label hypothetical calculations clearly.
 - End with one useful action or question and a brief platform-appropriate CTA.
+${!isIndia ? `- YOUTUBE USA HYBRID PACING: use exactly 7 scenes, 2–5-word caption phrases, short punchy voiceover lines, and a new visual beat or pattern interrupt every 1–2 seconds. Aim for roughly 2.8–3.4 spoken words per second. Use a hook → twist → problem → mechanism → proof/example → actionable takeaway → CTA arc. Each visualDescription must describe specific camera movement, changing shot composition, and a transition—not just a static character pose.` : `- INSTAGRAM INDIA pacing and Hinglish style remain unchanged.`}
 
 Structure the response with:
 1. title: Click-worthy, curiosity-inducing title with appropriate emojis.
 2. hook: Powerful opening hook (0-5s) that stops scrolling instantly.
 3. characterName: "${characterName}"
-4. scenes: Array of 5 to 7 sequential storyboard scenes totaling exactly ${targetDurationSec} seconds:
+4. scenes: Array of ${isIndia ? '5 to 7' : 'exactly 7'} sequential storyboard scenes totaling exactly ${targetDurationSec} seconds:
    - Scene 1: The Hook / Disruption (characterPose: 'hook_shocked')
    - Scene 2: The Hidden Trap / Problem (characterPose: 'problem_concerned')
    - Scene 3: The Secret Mechanism / Insight (characterPose: 'explaining_insight')
