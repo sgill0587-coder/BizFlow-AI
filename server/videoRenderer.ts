@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
@@ -526,13 +526,40 @@ export async function generateMp4Video(
     );
 
     console.log(`[VideoRenderer] Executing FFmpeg render into "${outputPath}"...`);
-    // Bound YouTube render time so a stuck FFmpeg process returns an error
-    // instead of leaving the studio's Render MP4 button loading indefinitely.
-    execFileSync(
-      'ffmpeg',
-      ffmpegArgs,
-      isIndia ? { stdio: 'inherit' } : { stdio: 'inherit', timeout: 120000 }
-    );
+    // Run the expensive video encode asynchronously so it does not block the
+    // Express event loop. YouTube Shorts can require several minutes on small
+    // Render instances when FFmpeg rasterizes hundreds of SVG frames.
+    await new Promise<void>((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+      let stderrTail = '';
+      let settled = false;
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(renderTimer);
+        if (error) reject(error);
+        else resolve();
+      };
+      const renderTimer = setTimeout(() => {
+        ffmpeg.kill('SIGKILL');
+        finish(new Error('FFmpeg video encoding exceeded the 8-minute render limit.'));
+      }, 8 * 60 * 1000);
+
+      ffmpeg.stderr.on('data', (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString()).slice(-12000);
+      });
+      ffmpeg.once('error', (error) => finish(new Error(`Unable to start FFmpeg: ${error.message}`)));
+      ffmpeg.once('close', (code, signal) => {
+        if (code === 0) {
+          finish();
+        } else {
+          finish(new Error(
+            `FFmpeg exited with code ${code ?? 'unknown'} (signal ${signal ?? 'none'}).` +
+            (stderrTail ? ` Details: ${stderrTail.slice(-4000)}` : '')
+          ));
+        }
+      });
+    });
 
     const stats = fs.statSync(outputPath);
     const fileSizeMb = (stats.size / (1024 * 1024)).toFixed(2) + ' MB';
