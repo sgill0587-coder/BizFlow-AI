@@ -558,7 +558,7 @@ export async function generateMp4VideoAI(params: {
   hasVoiceover: boolean;
 }> {
   const controller = new AbortController();
-  const renderTimeout = setTimeout(() => controller.abort(), 180000);
+  const renderTimeout = setTimeout(() => controller.abort(), 9 * 60 * 1000);
 
   try {
     const res = await fetch('/api/generate-mp4-video', {
@@ -571,7 +571,7 @@ export async function generateMp4VideoAI(params: {
     return await safeParseApiResponse(res, 'Failed to render MP4 video.');
   } catch (error: any) {
     if (error?.name === 'AbortError') {
-      throw new Error('MP4 rendering took longer than 3 minutes. The request was stopped. Please check the Render server logs before retrying.');
+      throw new Error('MP4 rendering took longer than 9 minutes. The request was stopped. Please check the Render server logs before retrying.');
     }
     throw error;
   } finally {
