@@ -205,8 +205,12 @@ function generateSceneSvg(
   const progressPercent = Math.min(100, Math.max(5, (scene.endSec / totalDuration) * 100));
   const progressWidth = Math.round((640 * progressPercent) / 100);
 
-  // Pulsing Waveform Bars
+  // Subtle, rhythmic camera push/pull for YouTube's hybrid fast-paced style.
+  // Keep Instagram's established framing exactly unchanged.
   const t = frameInScene / fps;
+  const cameraZoom = isIndia ? 1 : 1.035 + ((Math.sin(t * Math.PI * 1.25 + sceneNum * 0.7) + 1) / 2) * 0.035;
+  const cameraPanX = isIndia ? 0 : Math.sin(t * Math.PI * 0.9 + sceneNum) * 8;
+  const cameraPanY = isIndia ? 0 : Math.cos(t * Math.PI * 0.75 + sceneNum * 0.6) * 4;
   const barHeights = [
     12 + Math.sin(t * 12 + 0) * 10,
     18 + Math.sin(t * 14 + 1) * 14,
@@ -274,12 +278,15 @@ function generateSceneSvg(
     </text>
   </g>
 
-  <!-- Story Background Atmosphere & Scene Metaphor Graphics -->
-  ${environmentSvg}
+  <!-- YouTube camera movement: gentle push/pull and pan across each scene -->
+  <g transform="translate(${360 + cameraPanX} ${640 + cameraPanY}) scale(${cameraZoom}) translate(-360 -640)">
+    <!-- Story Background Atmosphere & Scene Metaphor Graphics -->
+    ${environmentSvg}
 
-  <!-- Animated Character Rig (Kabir / Alex) in Midground -->
-  <g transform="translate(225, 335)">
-    ${characterSvg}
+    <!-- Animated Character Rig (Kabir / Alex) in Midground -->
+    <g transform="translate(225, 335)">
+      ${characterSvg}
+    </g>
   </g>
 
   <!-- Kinetic Lower-Third Subtitle Card (Hormozi Style) -->
