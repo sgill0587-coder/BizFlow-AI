@@ -639,71 +639,85 @@ Structure the response with:
 8. estimatedDurationSec: Number (${targetDurationSec}).
 9. channel: "${channelId}"`;
 
-    const response = await callGeminiWithModelFallback(
-      (modelName) =>
-        ai.models.generateContent({
-          model: modelName,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            temperature: 0.7,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                hook: { type: Type.STRING },
-                channel: { type: Type.STRING },
-                characterName: { type: Type.STRING },
-                estimatedDurationSec: { type: Type.NUMBER },
-                keyTakeaway: { type: Type.STRING },
-                description: { type: Type.STRING },
-                hashtags: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                },
-                scenes: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      sceneNumber: { type: Type.NUMBER },
-                      startSec: { type: Type.NUMBER },
-                      endSec: { type: Type.NUMBER },
-                      characterPose: { type: Type.STRING },
-                      characterEmotion: { type: Type.STRING },
-                      metricCallout: { type: Type.STRING },
-                      visualDescription: { type: Type.STRING },
-                      narration: { type: Type.STRING },
-                      captionHighlight: { type: Type.STRING },
+    let scriptTimeout: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([
+  callGeminiWithModelFallback(
+        (modelName) =>
+          ai.models.generateContent({
+            model: modelName,
+            contents: prompt,
+            config: {
+              systemInstruction,
+              temperature: 0.7,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  hook: { type: Type.STRING },
+                  channel: { type: Type.STRING },
+                  characterName: { type: Type.STRING },
+                  estimatedDurationSec: { type: Type.NUMBER },
+                  keyTakeaway: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  hashtags: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  scenes: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        sceneNumber: { type: Type.NUMBER },
+                        startSec: { type: Type.NUMBER },
+                        endSec: { type: Type.NUMBER },
+                        characterPose: { type: Type.STRING },
+                        characterEmotion: { type: Type.STRING },
+                        metricCallout: { type: Type.STRING },
+                        visualDescription: { type: Type.STRING },
+                        narration: { type: Type.STRING },
+                        captionHighlight: { type: Type.STRING },
+                      },
+                      required: [
+                        'sceneNumber',
+                        'startSec',
+                        'endSec',
+                        'characterPose',
+                        'visualDescription',
+                        'narration',
+                        'captionHighlight',
+                      ],
                     },
-                    required: [
-                      'sceneNumber',
-                      'startSec',
-                      'endSec',
-                      'characterPose',
-                      'visualDescription',
-                      'narration',
-                      'captionHighlight',
-                    ],
                   },
                 },
+                required: [
+                  'title',
+                  'hook',
+                  'scenes',
+                  'description',
+                  'hashtags',
+                  'keyTakeaway',
+                  'estimatedDurationSec',
+                ],
               },
-              required: [
-                'title',
-                'hook',
-                'scenes',
-                'description',
-                'hashtags',
-                'keyTakeaway',
-                'estimatedDurationSec',
-              ],
             },
-          },
-        }),
-      ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
-      { label: 'Generate Script Content' }
-    );
+          }),
+        ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+        { label: 'Generate Script Content', maxRetries: 0 }
+      );
+  
+  
+      new Promise<never>((_, reject) => {
+        scriptTimeout = setTimeout(() => {
+          const timeoutError: any = new Error('Script generation timed out after 18 seconds. Please retry; your topic and settings are preserved.');
+          timeoutError.status = 503;
+          reject(timeoutError);
+        }, 18000);
+      }),
+    ]).finally(() => {
+      if (scriptTimeout) clearTimeout(scriptTimeout);
+    });
 
     const parsed = parseGeminiJson(response.text, 'Script generator');
     validateGeneratedVideo(parsed, channelId, targetDurationSec);
