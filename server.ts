@@ -905,6 +905,36 @@ Each idea must have:
     return res.json({ success: true, ideas: validateGeneratedIdeas(parsed, count) });
   } catch (error: any) {
     console.error('Error generating ideas:', error);
+
+    // Keep automatic topic selection working when every Gemini model is temporarily busy.
+    // These channel-specific fallback ideas are returned only for transient upstream failures.
+    if (isRetryableGeminiError(error)) {
+      const fallbackIdeas = channelId === 'instagram-india'
+        ? [
+            { title: 'Why India’s UPI QR Code Changed Small Businesses Forever', category: 'Indian Business', angle: 'How tiny merchants adopted digital payments at scale', targetAudience: 'Indian students, salaried viewers and small-business owners', hookSample: 'Aaj India ke chhote dukaan wale bhi digital payment se business badha rahe hain—kaise?', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'The Hidden Business Model Behind India’s 10-Minute Delivery Race', category: 'Startup & Founder Stories', angle: 'Convenience, delivery costs and unit economics', targetAudience: 'Indian startup and business-curious viewers', hookSample: '10 minute mein delivery dene wali companies actually paisa kaise banati hain?', estimatedViewsTier: 'Viral (1M+)' },
+            { title: 'SIP vs Keeping Cash: What Compounding Can Change Over 10 Years', category: 'Money & Wealth Hacks', angle: 'Explain compounding with a simple rupee example, without promising returns', targetAudience: 'Indian first-time investors and young earners', hookSample: 'Agar aap har mahine thoda invest karo, toh time ka power kitna bada ho sakta hai?', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'How a Small Indian D2C Brand Builds Trust Without Huge Ads', category: 'Startup & Founder Stories', angle: 'Community, repeat customers and smart distribution', targetAudience: 'Indian founders and aspiring entrepreneurs', hookSample: 'Bina crore ke ads chalaye ek chhota brand customers ka trust kaise jeetta hai?', estimatedViewsTier: 'Steady Compounder (100K)' },
+            { title: 'Why Your Salary Disappears Before Month-End: The 3-Bucket Budget', category: 'Money & Wealth Hacks', angle: 'A practical needs, savings and wants budgeting framework', targetAudience: 'Indian salaried professionals and young adults', hookSample: 'Salary aate hi khatam ho jaati hai? Ye simple 3-bucket rule try karo.', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'What Makes Zerodha Different From Traditional Brokers?', category: 'Company Unit Economics', angle: 'Low-cost brokerage, technology and customer-led growth', targetAudience: 'Indian finance and startup viewers', hookSample: 'Zerodha ne brokerage industry ka pura game kaise badal diya?', estimatedViewsTier: 'Viral (1M+)' },
+          ]
+        : [
+            { title: 'The $1.50 Costco Hot Dog: A Masterclass in Loss-Leader Pricing', category: 'Company Unit Economics', angle: 'How a low-price item can strengthen customer loyalty and store traffic', targetAudience: 'US business, retail and personal-finance viewers', hookSample: 'Why has Costco refused to raise its hot dog price for decades?', estimatedViewsTier: 'Viral (1M+)' },
+            { title: 'How Dollar Stores Make Money on Tiny Margins', category: 'Company Unit Economics', angle: 'Product mix, inventory turns and neighborhood convenience', targetAudience: 'American business-curious viewers', hookSample: 'How does a store make money selling so many things for just a few dollars?', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'Roth IRA vs Regular Savings: Understanding Long-Term Compounding', category: 'Money & Wealth Hacks', angle: 'Explain tax treatment and compounding without guaranteeing returns', targetAudience: 'US young professionals and beginner investors', hookSample: 'What makes a Roth IRA different from simply leaving money in a bank account?', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'Why Trader Joe’s Keeps Its Stores Small', category: 'Company Unit Economics', angle: 'Private labels, focused assortment and customer experience', targetAudience: 'US retail and entrepreneurship viewers', hookSample: 'Why does Trader Joe’s avoid looking like a giant supermarket?', estimatedViewsTier: 'High Reach (500K)' },
+            { title: 'The Subscription Trap: How Free Trials Turn Into Recurring Revenue', category: 'Business Model Breakdown', angle: 'Recurring billing, retention and consumer awareness', targetAudience: 'American consumers and business viewers', hookSample: 'That free trial may be worth more to the company than you think.', estimatedViewsTier: 'Steady Compounder (100K)' },
+            { title: 'How Costco’s Membership Model Creates Predictable Revenue', category: 'Company Unit Economics', angle: 'Membership fees, renewal behavior and retail economics', targetAudience: 'US startup and business-curious viewers', hookSample: 'What if a retailer made money before you even bought anything?', estimatedViewsTier: 'Viral (1M+)' },
+          ];
+
+      const ideas = fallbackIdeas.slice(0, count).map((idea, index) => ({
+        id: `fallback-${channelId}-${Date.now()}-${index + 1}`,
+        ...idea,
+      }));
+      console.warn(`[Generate Daily Ideas] Gemini unavailable; returned ${ideas.length} curated fallback ideas for automatic topic selection.`);
+      return res.json({ success: true, ideas, fallback: true });
+    }
+
     const errInfo = formatGeminiErrorResponse(error);
     return res.status(errInfo.status).json({
       success: false,
