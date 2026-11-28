@@ -533,6 +533,7 @@ export async function generateMp4Video(
       const ffmpeg = spawn('ffmpeg', ffmpegArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderrTail = '';
       let settled = false;
+      let renderTimer: ReturnType<typeof setTimeout>;
       const finish = (error?: Error) => {
         if (settled) return;
         settled = true;
@@ -540,12 +541,12 @@ export async function generateMp4Video(
         if (error) reject(error);
         else resolve();
       };
-      const renderTimer = setTimeout(() => {
+      renderTimer = setTimeout(() => {
         ffmpeg.kill('SIGKILL');
         finish(new Error('FFmpeg video encoding exceeded the 8-minute render limit.'));
       }, 8 * 60 * 1000);
 
-      ffmpeg.stderr.on('data', (chunk: Buffer) => {
+      ffmpeg.stderr?.on('data', (chunk: Buffer) => {
         stderrTail = (stderrTail + chunk.toString()).slice(-12000);
       });
       ffmpeg.once('error', (error) => finish(new Error(`Unable to start FFmpeg: ${error.message}`)));
