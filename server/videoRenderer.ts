@@ -519,7 +519,13 @@ export async function generateMp4Video(
     );
 
     console.log(`[VideoRenderer] Executing FFmpeg render into "${outputPath}"...`);
-    execFileSync('ffmpeg', ffmpegArgs, { stdio: 'inherit' });
+    // Bound YouTube render time so a stuck FFmpeg process returns an error
+    // instead of leaving the studio's Render MP4 button loading indefinitely.
+    execFileSync(
+      'ffmpeg',
+      ffmpegArgs,
+      isIndia ? { stdio: 'inherit' } : { stdio: 'inherit', timeout: 120000 }
+    );
 
     const stats = fs.statSync(outputPath);
     const fileSizeMb = (stats.size / (1024 * 1024)).toFixed(2) + ' MB';
