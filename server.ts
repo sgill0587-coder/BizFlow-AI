@@ -639,9 +639,11 @@ Structure the response with:
 8. estimatedDurationSec: Number (${targetDurationSec}).
 9. channel: "${channelId}"`;
 
-    const response = await callGeminiWithModelFallback(
-      (modelName) =>
-        ai.models.generateContent({
+    let ideaTimeout: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([
+      callGeminiWithModelFallback(
+        (modelName) =>
+          ai.models.generateContent({
           model: modelName,
           contents: prompt,
           config: {
@@ -821,8 +823,11 @@ Generate 5 hook options conforming to the 5 formulas.`;
 
 // 3. Generate Daily Video Ideas
 app.post('/api/generate-ideas', async (req, res) => {
+  // Keep channelId available to the catch handler so automatic fallback can select
+  // the correct India/USA topic set even when Gemini fails.
+  const channelId = req.body?.channelId;
   try {
-    const { channelId, niche, count = 6 } = req.body || {};
+    const { niche, count = 6 } = req.body || {};
     if (!['instagram-india', 'youtube-usa'].includes(channelId)) {
       return res.status(400).json({ error: 'A supported channelId is required.' });
     }
@@ -897,9 +902,19 @@ Each idea must have:
             },
           },
         }),
-      ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
-      { label: 'Generate Daily Ideas' }
-    );
+        ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+        { label: 'Generate Daily Ideas', maxRetries: 0 }
+      ),
+      new Promise<never>((_, reject) => {
+        ideaTimeout = setTimeout(() => {
+          const timeoutError: any = new Error('Automatic topic generation timed out after 22 seconds.');
+          timeoutError.status = 503;
+          reject(timeoutError);
+        }, 22000);
+      }),
+    ]).finally(() => {
+      if (ideaTimeout) clearTimeout(ideaTimeout);
+    });
 
     const parsed = parseGeminiJson(response.text, 'Idea generator');
     return res.json({ success: true, ideas: validateGeneratedIdeas(parsed, count) });
