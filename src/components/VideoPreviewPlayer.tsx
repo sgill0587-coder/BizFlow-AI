@@ -83,6 +83,10 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
   const [copiedMp4Link, setCopiedMp4Link] = useState(false);
   const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
   const [downloadErrorMessage, setDownloadErrorMessage] = useState<string | null>(null);
+  const [youtubeConfigured, setYoutubeConfigured] = useState(false);
+  const [youtubeConnected, setYoutubeConnected] = useState(false);
+  const [youtubeUploadBusy, setYoutubeUploadBusy] = useState(false);
+  const [youtubeNotice, setYoutubeNotice] = useState<string | null>(null);
 
   // Export state
   const [isExporting, setIsExporting] = useState(false);
@@ -93,6 +97,13 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timerRef = useRef<any>(null);
   const ttsUtteranceRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (currentChannel !== 'youtube-usa') return;
+    fetch('/api/youtube/status').then((response) => response.ok ? response.json() : Promise.reject(new Error('Could not check YouTube connection.'))).then((data) => {
+      setYoutubeConfigured(Boolean(data.configured)); setYoutubeConnected(Boolean(data.connected));
+    }).catch((error) => setYoutubeNotice(error.message || 'Could not check YouTube connection.'));
+  }, [currentChannel]);
 
   // Switch voice preference when channel changes
   useEffect(() => {
@@ -272,6 +283,21 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
     } finally {
       setIsDownloadingMp4(false);
     }
+  };
+
+  const handleConnectYouTube = () => { window.location.href = '/api/youtube/connect'; };
+
+  const handleUploadToYouTube = async () => {
+    if (!video?.id) return;
+    setYoutubeUploadBusy(true); setYoutubeNotice(null);
+    try {
+      const response = await fetch('/api/youtube/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ videoId: video.id, privacyStatus: 'public' }) });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'YouTube upload failed.');
+      const updated: VideoItem = { ...video, platformPostId: data.videoId, liveUrl: data.liveUrl, publicationStatus: 'published', verifiedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      await saveVideo(updated); onUpdateVideo?.(updated); setYoutubeNotice('Published successfully: ' + data.liveUrl);
+    } catch (error: any) { setYoutubeNotice(error.message || 'YouTube upload failed.'); }
+    finally { setYoutubeUploadBusy(false); }
   };
 
   // 2. Interactive Canvas Video Recording with Direct MP4 Transcoding
@@ -1545,6 +1571,12 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
                   <PlayCircle className="w-3.5 h-3.5 text-indigo-400" />
                   <span>Watch in Player</span>
                 </button>
+                {currentChannel === 'youtube-usa' && (
+                  <button type="button" disabled={youtubeUploadBusy || !youtubeConnected || !youtubeConfigured} onClick={handleUploadToYouTube} className="w-full sm:w-auto py-2.5 min-h-[40px] px-3.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation select-none">
+                    {youtubeUploadBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                    <span>{youtubeUploadBusy ? 'Uploading…' : 'Publish Public on YouTube'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1564,6 +1596,13 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
               </div>
             </div>
           )}
+              {currentChannel === 'youtube-usa' && (
+                <div className="space-y-2">
+                  {!youtubeConnected && <button type="button" onClick={handleConnectYouTube} disabled={!youtubeConfigured} className="w-full py-2.5 rounded-lg bg-red-950/60 border border-red-500/30 text-red-200 text-xs font-semibold disabled:opacity-50">{youtubeConfigured ? 'Connect YouTube Account' : 'Add Google OAuth credentials in Render Secrets'}</button>}
+                  {youtubeNotice && <p className="text-[11px] text-slate-300 break-all">{youtubeNotice}</p>}
+                  {youtubeConnected && <p className="text-[10px] text-emerald-300">YouTube account connected. Upload uses Public visibility.</p>}
+                </div>
+              )}
         </div>
 
         {/* Secondary: Interactive Canvas Recording & PNG Poster */}
