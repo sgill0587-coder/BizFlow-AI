@@ -468,16 +468,17 @@ function buildLocalFallbackVideo(topic: string, channelId: string, targetDuratio
     : [
         'Here is a simple way to understand ' + topic + '.',
         'First, identify the real problem this topic is about.',
+        'Look at the incentives and decisions driving the story.',
         'Then understand the basic process behind how it works.',
-        'Never treat an unsourced number as a proven fact.',
-        'Choose one practical step and track the result.',
-        'Try it today, and follow for more clear business explainers.'
+        'Separate verified facts from claims that need a source.',
+        'Choose one practical lesson and consider its trade-offs.',
+        'Follow for more clear, fact-checked business explainers.'
       ];
-  const poses = ['hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'thinking_rule', 'cta_thumbsup'];
-  const emotions = ['curious', 'concerned', 'focused', 'analytical', 'confident', 'friendly'];
+  const poses = ['hook_shocked', 'problem_concerned', 'explaining_insight', 'chart_pointing', 'thinking_rule', 'celebrating_growth', 'cta_thumbsup'];
+  const emotions = ['curious', 'concerned', 'focused', 'analytical', 'thoughtful', 'confident', 'friendly'];
   const highlights = isIndia
     ? ['Simple breakdown', 'Asli problem', 'Kaise kaam karta hai', 'Facts verify karo', 'Ek practical step', 'Aaj hi try karo']
-    : ['Simple breakdown', 'Find the problem', 'Understand the process', 'Verify the facts', 'Take one step', 'Try it today'];
+    : ['Simple breakdown', 'Find the problem', 'Follow the incentives', 'Understand the process', 'Verify the facts', 'Apply the lesson', 'Follow for more'];
   const scenes = narrationLines.map((narration, index) => ({
     sceneNumber: index + 1,
     startSec: Math.round(index * targetDurationSec / narrationLines.length),
@@ -776,14 +777,14 @@ Structure the response with:
             },
           }),
         ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
-        { label: 'Generate Script Content', maxRetries: 0 }
+        { label: 'Generate Script Content', maxRetries: 1, baseDelayMs: 1000, maxDelayMs: 4000 }
       ),
       new Promise<never>((_, reject) => {
         scriptTimeout = setTimeout(() => {
-          const timeoutError: any = new Error('Script generation timed out after 18 seconds. Please retry; your topic and settings are preserved.');
+          const timeoutError: any = new Error('Script generation timed out after 65 seconds. Please retry; your topic and settings are preserved.');
           timeoutError.status = 503;
           reject(timeoutError);
-        }, 18000);
+        }, 65000);
       }),
     ]).finally(() => {
       if (scriptTimeout) clearTimeout(scriptTimeout);
