@@ -1487,7 +1487,7 @@ function readCookie(req: express.Request, name: string): string {
 function youtubeOAuthClient(req?: express.Request) {
   const clientId = process.env.YOUTUBE_CLIENT_ID;
   const clientSecret = process.env.YOUTUBE_CLIENT_SECRET;
-  const baseUrl = (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : '')).replace(/\\/$/, '');
+  const baseUrl = (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : '')).replace(/\/$/, '');
   if (!clientId || !clientSecret || !baseUrl || !SESSION_SECRET) return null;
   return new google.auth.OAuth2(clientId, clientSecret, `${baseUrl}/api/youtube/oauth/callback`);
 }
@@ -1634,7 +1634,7 @@ app.get('/api/platform-status', (req, res) => {
         directManualPublishWorkflowAvailable: true,
       },
       youtubeDataApiV3: {
-        connected: false,
+        connected: Boolean(readCookie(req, YOUTUBE_TOKEN_COOKIE)),
         requiresOAuth: true,
         requirements: [
           'Google Cloud Project with YouTube Data API v3 enabled',
