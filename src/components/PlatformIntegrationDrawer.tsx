@@ -25,6 +25,8 @@ export const PlatformIntegrationDrawer: React.FC<PlatformIntegrationDrawerProps>
 }) => {
   const [statusData, setStatusData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [youtubeStatus, setYoutubeStatus] = useState<any>(null);
+  const [youtubeBusy, setYoutubeBusy] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -33,6 +35,7 @@ export const PlatformIntegrationDrawer: React.FC<PlatformIntegrationDrawerProps>
         .then((data) => setStatusData(data))
         .catch((err) => console.error(err))
         .finally(() => setIsLoading(false));
+      fetch('/api/youtube/status').then((response) => response.ok ? response.json() : Promise.reject(new Error('Unable to load YouTube status.'))).then(setYoutubeStatus).catch(() => setYoutubeStatus(null));
     }
   }, [isOpen]);
 
@@ -130,16 +133,24 @@ export const PlatformIntegrationDrawer: React.FC<PlatformIntegrationDrawerProps>
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                 <div className="flex items-center justify-between font-bold text-white">
                   <span>YouTube Data API v3 (Google)</span>
-                  <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                    Direct Manual Publish Recommended
+                  <span className={`text-[9px] px-2 py-0.5 rounded border ${youtubeStatus?.connected ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' : 'bg-amber-500/10 text-amber-300 border-amber-500/20'}`}>
+                    {youtubeStatus?.connected ? 'Connected' : 'Not connected'}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Requires YouTube Data API v3 OAuth 2.0 with upload scopes and video binary quota. We provide direct export and copy package so you can post via YouTube Studio in seconds.
+                  {youtubeStatus?.configured ? 'OAuth credentials are configured. Connect your Google/YouTube account to authorize uploads.' : 'OAuth setup is ready in the app. Google OAuth Client ID and Client Secret still need to be added to the existing Render service.'}
                 </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button type="button" disabled={!youtubeStatus?.configured || youtubeBusy} onClick={() => { window.location.href = '/api/youtube/connect'; }} className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white font-semibold">
+                    {youtubeStatus?.connected ? 'Reconnect YouTube' : 'Connect YouTube'}
+                  </button>
+                  {youtubeStatus?.connected && <button type="button" disabled={youtubeBusy} onClick={async () => { setYoutubeBusy(true); try { const response = await fetch('/api/youtube/disconnect', { method: 'DELETE' }); if (!response.ok) throw new Error('Disconnect failed'); setYoutubeStatus((prior: any) => ({ ...prior, connected: false })); } catch (error) { console.error(error); } finally { setYoutubeBusy(false); } }} className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-semibold">Disconnect</button>}
+                </div>
+                {youtubeStatus?.redirectUri && <p className="text-[10px] text-slate-500 break-all">Authorized redirect URI: {youtubeStatus.redirectUri}</p>}
+                <p className="text-[10px] text-amber-300">Note: Render Free storage is temporary. Encrypted OAuth tokens can be lost after a restart or redeploy; permanent reconnect-free storage is not guaranteed on this plan.</p>
               </div>
             </div>
           </div>
