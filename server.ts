@@ -3,7 +3,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
+import { google } from 'googleapis';
 import { GoogleGenAI, Type } from '@google/genai';
 import { generateMp4Video, convertWebmToMp4 } from './server/videoRenderer.ts';
 
@@ -76,7 +77,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 app.post('/api/auth/logout', (_req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + (process.env.NODE_ENV === 'production' ? '; Secure' : '')); return res.json({ success: true }); });
 app.use((req, res, next) => {
-  if (!AUTH_ENABLED || req.path === '/api/auth/status' || req.path === '/api/auth/login') return next();
+  if (!AUTH_ENABLED || req.path === '/api/auth/status' || req.path === '/api/auth/login' || req.path === '/api/youtube/oauth/callback') return next();
   const protectedPath = req.path.startsWith('/api/') || req.path === '/exports' || req.path.startsWith('/exports/');
   if (!protectedPath) return next();
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -1471,6 +1472,141 @@ app.post('/api/verify-publish-url', (req, res) => {
   });
 });
 
+// YouTube OAuth + direct MP4 publishing. Refresh tokens are encrypted into an HttpOnly cookie;
+// no Google credentials or refresh tokens are exposed to browser JavaScript.
+const YOUTUBE_TOKEN_COOKIE = 'vidpulse_youtube_token';
+const YOUTUBE_STATE_COOKIE = 'vidpulse_youtube_state';
+const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
+
+function readCookie(req: express.Request, name: string): string {
+  const item = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(name + '='));
+  if (!item) return '';
+  try { return decodeURIComponent(item.slice(name.length + 1)); } catch { return ''; }
+}
+
+function youtubeOAuthClient(req?: express.Request) {
+  const clientId = process.env.YOUTUBE_CLIENT_ID;
+  const clientSecret = process.env.YOUTUBE_CLIENT_SECRET;
+  const baseUrl = (process.env.APP_URL || (req ? `${req.protocol}://${req.get('host')}` : '')).replace(/\/$/, '');
+  if (!clientId || !clientSecret || !baseUrl || !SESSION_SECRET) return null;
+  return new google.auth.OAuth2(clientId, clientSecret, `${baseUrl}/api/youtube/oauth/callback`);
+}
+
+function encryptYoutubeToken(token: string): string {
+  const key = createHash('sha256').update(SESSION_SECRET).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url');
+}
+
+function decryptYoutubeToken(value: string): string {
+  const packed = Buffer.from(value, 'base64url');
+  if (packed.length < 29) throw new Error('Invalid YouTube connection token.');
+  const key = createHash('sha256').update(SESSION_SECRET).digest();
+  const decipher = createDecipheriv('aes-256-gcm', key, packed.subarray(0, 12));
+  decipher.setAuthTag(packed.subarray(12, 28));
+  return Buffer.concat([decipher.update(packed.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+function youtubeCookieOptions(maxAge: number) {
+  return { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/', maxAge };
+}
+
+app.get('/api/youtube/status', (req, res) => {
+  const configured = Boolean(process.env.YOUTUBE_CLIENT_ID && process.env.YOUTUBE_CLIENT_SECRET && (process.env.APP_URL || req.get('host')));
+  let connected = false;
+  try { connected = Boolean(readCookie(req, YOUTUBE_TOKEN_COOKIE)) && configured; if (connected) decryptYoutubeToken(readCookie(req, YOUTUBE_TOKEN_COOKIE)); }
+  catch { connected = false; }
+  return res.json({ configured, connected, platform: 'youtube' });
+});
+
+app.get('/api/youtube/connect', (req, res) => {
+  const oauth = youtubeOAuthClient(req);
+  if (!oauth) return res.status(503).json({ success: false, error: 'Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, APP_URL and SESSION_SECRET in the hosting environment first.' });
+  const state = randomBytes(24).toString('hex');
+  const signature = createHmac('sha256', SESSION_SECRET).update(state).digest('hex');
+  res.cookie(YOUTUBE_STATE_COOKIE, `${state}.${signature}`, youtubeCookieOptions(10 * 60 * 1000));
+  const url = oauth.generateAuthUrl({ access_type: 'offline', prompt: 'consent', include_granted_scopes: true, scope: [YOUTUBE_SCOPE], state });
+  return res.redirect(url);
+});
+
+app.get('/api/youtube/oauth/callback', async (req, res) => {
+  try {
+    const oauth = youtubeOAuthClient(req);
+    if (!oauth) return res.status(503).send('YouTube OAuth is not configured on this server.');
+    const stateCookie = readCookie(req, YOUTUBE_STATE_COOKIE);
+    const [savedState, savedSignature] = stateCookie.split('.');
+    const suppliedState = String(req.query.state || '');
+    const expectedSignature = savedState ? createHmac('sha256', SESSION_SECRET).update(savedState).digest('hex') : '';
+    if (!savedState || !suppliedState || !safeEqual(suppliedState, savedState) || !safeEqual(savedSignature || '', expectedSignature)) {
+      return res.status(400).send('YouTube authorization state did not match. Return to VidPulse and connect again.');
+    }
+    if (req.query.error) return res.status(400).send('Google authorization was not completed. You can close this page and retry from VidPulse.');
+    const code = String(req.query.code || '');
+    if (!code) return res.status(400).send('Google did not return an authorization code.');
+    const { tokens } = await oauth.getToken(code);
+    if (!tokens.refresh_token) return res.status(400).send('Google did not provide a refresh token. Revoke VidPulse access in your Google account and reconnect.');
+    res.cookie(YOUTUBE_TOKEN_COOKIE, encryptYoutubeToken(tokens.refresh_token), youtubeCookieOptions(180 * 24 * 60 * 60 * 1000));
+    res.clearCookie(YOUTUBE_STATE_COOKIE, youtubeCookieOptions(0));
+    return res.redirect('/?youtube=connected');
+  } catch (error: any) {
+    console.error('[YouTube OAuth callback]', error);
+    return res.status(500).send('Could not complete YouTube authorization. Check server logs and retry.');
+  }
+});
+
+app.post('/api/youtube/disconnect', (_req, res) => {
+  res.clearCookie(YOUTUBE_TOKEN_COOKIE, youtubeCookieOptions(0));
+  return res.json({ success: true, connected: false });
+});
+
+app.post('/api/youtube/upload', async (req, res) => {
+  try {
+    const refreshToken = readCookie(req, YOUTUBE_TOKEN_COOKIE);
+    if (!refreshToken) return res.status(401).json({ success: false, error: 'Connect your YouTube account first.' });
+    const oauth = youtubeOAuthClient(req);
+    if (!oauth) return res.status(503).json({ success: false, error: 'YouTube OAuth credentials are not configured.' });
+    const videoId = req.body?.videoId;
+    const privacyStatus = req.body?.privacyStatus;
+    if (typeof videoId !== 'string' || !videoId || !['public', 'unlisted', 'private'].includes(privacyStatus)) {
+      return res.status(400).json({ success: false, error: 'A video ID and valid privacy setting are required.' });
+    }
+    const video = store.videos.find((item) => item.id === videoId);
+    if (!video || video.channelId !== 'youtube-usa') return res.status(404).json({ success: false, error: 'YouTube video draft was not found.' });
+    if (typeof video.mp4Url !== 'string' || !video.mp4Url) return res.status(400).json({ success: false, error: 'Generate the MP4 before uploading.' });
+    const fileName = path.basename(video.mp4Url.split('?')[0]);
+    if (!fileName.toLowerCase().endsWith('.mp4')) return res.status(400).json({ success: false, error: 'Only generated MP4 videos can be uploaded.' });
+    const filePath = path.join(EXPORTS_DIR, fileName);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ success: false, error: 'The generated MP4 is no longer on this server. Generate it again before uploading.' });
+    const title = String(video.title || 'VidPulse Video').slice(0, 100);
+    const description = [String(video.description || ''), (video.hashtags || []).join(' ')].filter(Boolean).join('\n\n').slice(0, 5000);
+    oauth.setCredentials({ refresh_token: decryptYoutubeToken(refreshToken) });
+    const youtube = google.youtube({ version: 'v3', auth: oauth });
+    const uploaded = await youtube.videos.insert({
+      part: ['snippet', 'status'],
+      requestBody: {
+        snippet: { title, description, tags: (video.hashtags || []).map((tag: string) => String(tag).replace(/^#/, '').slice(0, 30)).slice(0, 15), categoryId: '22' },
+        status: { privacyStatus, selfDeclaredMadeForKids: false },
+      },
+      media: { body: fs.createReadStream(filePath) },
+    });
+    const uploadedId = uploaded.data.id;
+    if (!uploadedId) throw new Error('YouTube did not return a video ID after upload.');
+    video.platformPostId = uploadedId;
+    video.liveUrl = `https://www.youtube.com/watch?v=${uploadedId}`;
+    video.publicationStatus = 'published';
+    video.verifiedAt = new Date().toISOString();
+    video.updatedAt = video.verifiedAt;
+    const saved = saveData(store);
+    return res.json({ success: true, videoId: uploadedId, liveUrl: video.liveUrl, publicationStatus: 'published', saved });
+  } catch (error: any) {
+    console.error('[YouTube upload]', error);
+    const status = Number(error?.code) === 401 ? 401 : 500;
+    return res.status(status).json({ success: false, error: status === 401 ? 'YouTube authorization expired. Disconnect and reconnect your account.' : (error?.message || 'YouTube upload failed.') });
+  }
+});
+
 // 8. Platform API Diagnostics & Capability Check
 app.get('/api/platform-status', (req, res) => {
   // Transparent disclosure of platform integration status:
@@ -1498,7 +1634,7 @@ app.get('/api/platform-status', (req, res) => {
         directManualPublishWorkflowAvailable: true,
       },
       youtubeDataApiV3: {
-        connected: false,
+        connected: Boolean(readCookie(req, YOUTUBE_TOKEN_COOKIE)),
         requiresOAuth: true,
         requirements: [
           'Google Cloud Project with YouTube Data API v3 enabled',
