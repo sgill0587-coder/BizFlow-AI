@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { VideoItem, ChannelId } from '../types/content';
 import { CHANNELS } from '../constants/channels';
-import { verifyPublishUrl, saveVideo } from '../services/api';
+import { verifyPublishUrl, saveVideo, uploadYoutubeVideo } from '../services/api';
 
 interface PublishModalProps {
   isOpen: boolean;
@@ -47,11 +47,46 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     postId?: string;
   } | null>(null);
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
+  const [isYoutubeUploading, setIsYoutubeUploading] = useState(false);
+  const [youtubeUploadResult, setYoutubeUploadResult] = useState<{ success: boolean; message: string; url?: string } | null>(null);
 
   const handleCopy = (text: string, section: string) => {
     navigator.clipboard.writeText(text);
     setCopiedSection(section);
     setTimeout(() => setCopiedSection(null), 2000);
+  };
+
+  const handleYoutubeUpload = async () => {
+    if (!video.mp4Url || isInstagram || isYoutubeUploading) return;
+    setIsYoutubeUploading(true);
+    setYoutubeUploadResult(null);
+    try {
+      const result = await uploadYoutubeVideo({
+        mp4Url: video.mp4Url,
+        title: video.title,
+        description: [video.description, video.hashtags.join(' ')].filter(Boolean).join('\\n\\n')
+      });
+      const updatedVideo: VideoItem = {
+        ...video,
+        liveUrl: result.url,
+        platformPostId: result.videoId,
+        updatedAt: new Date().toISOString()
+      };
+      await saveVideo(updatedVideo);
+      onVideoUpdated(updatedVideo);
+      setYoutubeUploadResult({
+        success: true,
+        message: 'YouTube accepted the video upload. It is Private; review it in YouTube Studio before making it public.',
+        url: result.url
+      });
+    } catch (error: any) {
+      setYoutubeUploadResult({
+        success: false,
+        message: error?.message || 'YouTube upload failed. Please retry.'
+      });
+    } finally {
+      setIsYoutubeUploading(false);
+    }
   };
 
   const handleVerify = async () => {
@@ -316,6 +351,31 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     </ul>
                   </div>
                 </div>
+
+                {!isInstagram && (
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-700 space-y-2">
+                    <div className="text-xs font-bold text-white">Direct YouTube upload</div>
+                    <p className="text-[11px] text-slate-400">
+                      Uploads the generated MP4 using your connected YouTube account. The first upload is Private so you can review it safely in YouTube Studio.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleYoutubeUpload}
+                      disabled={isYoutubeUploading || !video.mp4Url}
+                      className="w-full py-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {isYoutubeUploading ? 'Uploading to YouTube…' : video.mp4Url ? 'Upload MP4 to YouTube (Private)' : 'Generate MP4 first'}
+                    </button>
+                    {youtubeUploadResult && (
+                      <div className={`text-xs rounded-lg p-2 ${youtubeUploadResult.success ? 'bg-emerald-950/40 text-emerald-300' : 'bg-red-950/40 text-red-300'}`}>
+                        <p>{youtubeUploadResult.message}</p>
+                        {youtubeUploadResult.url && (
+                          <a href={youtubeUploadResult.url} target="_blank" rel="noreferrer" className="underline break-all">Open uploaded YouTube video</a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/30 text-xs text-indigo-300">
                   💡 <strong>Recommendation:</strong> Use the <strong>Manual Publish & Live URL Verification</strong> flow on the left tab. It is 100% free, requires zero developer registration, and guarantees you maintain full algorithmic reach directly from your native mobile apps!
