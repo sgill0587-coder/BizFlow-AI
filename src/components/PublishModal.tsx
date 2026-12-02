@@ -64,7 +64,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
       const result = await uploadYoutubeVideo({
         mp4Url: video.mp4Url,
         title: video.title,
-        description: [video.description, video.hashtags.join(' ')].filter(Boolean).join('\\n\\n')
+        description: [video.description, video.hashtags.join(' ')].filter(Boolean).join('\n\n')
       });
       const updatedVideo: VideoItem = {
         ...video,
