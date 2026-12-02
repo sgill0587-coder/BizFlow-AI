@@ -212,6 +212,92 @@ app.delete('/api/youtube/disconnect', (_req, res) => {
   }
 });
 
+
+// Upload an already-rendered local MP4 to the connected YouTube channel.
+// The file name is constrained to the server's exports folder; client paths are never trusted.
+app.post('/api/youtube/upload', async (req, res) => {
+  const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName : '';
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+  if (!fileName || path.basename(fileName) !== fileName || !/^[a-zA-Z0-9._-]+\\.mp4$/i.test(fileName)) {
+    return res.status(400).json({ error: 'Choose a valid generated MP4 video before uploading.' });
+  }
+  if (!title || title.length > 100) return res.status(400).json({ error: 'YouTube title must contain 1–100 characters.' });
+  if (description.length > 5000) return res.status(400).json({ error: 'YouTube description must be 5,000 characters or fewer.' });
+
+  const filePath = path.join(EXPORTS_DIR, fileName);
+  try {
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      return res.status(404).json({ error: 'The generated MP4 is not available on this server. Render the video again, then retry.' });
+    }
+    const fileStats = fs.statSync(filePath);
+    if (fileStats.size <= 0 || fileStats.size > 128 * 1024 * 1024) {
+      return res.status(413).json({ error: 'The MP4 must be larger than 0 bytes and no larger than 128 MB for this upload.' });
+    }
+
+    const savedTokens = readYoutubeTokens();
+    if (!savedTokens?.refresh_token) return res.status(401).json({ error: 'YouTube is not connected. Reconnect your Google/YouTube account in API Diagnostics.' });
+
+    const refreshResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: process.env.GOOGLE_CLIENT_ID!,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+        refresh_token: savedTokens.refresh_token,
+        grant_type: 'refresh_token'
+      })
+    });
+    const refreshed: any = await refreshResponse.json();
+    if (!refreshResponse.ok || !refreshed.access_token) {
+      console.error('YouTube access-token refresh failed with HTTP', refreshResponse.status);
+      return res.status(502).json({ error: 'Google could not refresh the YouTube connection. Reconnect your account and try again.' });
+    }
+    writeYoutubeTokens({
+      ...savedTokens,
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token || savedTokens.refresh_token,
+      expiry_date: Date.now() + Number(refreshed.expires_in || 3600) * 1000
+    });
+
+    const metadata = {
+      snippet: { title, description, categoryId: '22' },
+      status: { privacyStatus: 'private', selfDeclaredMadeForKids: false }
+    };
+    const boundary = 'vidpulse_' + randomBytes(16).toString('hex');
+    const videoBytes = fs.readFileSync(filePath);
+    const body = Buffer.concat([
+      Buffer.from('--' + boundary + '\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n' + JSON.stringify(metadata) + '\\r\\n'),
+      Buffer.from('--' + boundary + '\\r\\nContent-Type: video/mp4\\r\\n\\r\\n'),
+      videoBytes,
+      Buffer.from('\\r\\n--' + boundary + '--')
+    ]);
+    const uploadResponse = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + refreshed.access_token,
+        'Content-Type': 'multipart/related; boundary=' + boundary,
+        'Content-Length': String(body.length)
+      },
+      body
+    });
+    const uploadResult: any = await uploadResponse.json().catch(() => ({}));
+    if (!uploadResponse.ok || !uploadResult.id) {
+      const reason = uploadResult?.error?.errors?.[0]?.reason;
+      console.error('YouTube video upload failed with HTTP', uploadResponse.status, reason || 'unknown reason');
+      const message = uploadResponse.status === 403
+        ? 'Google denied this upload. Check YouTube Data API access, quota, and whether the OAuth app is allowed to upload videos.'
+        : 'YouTube upload failed (HTTP ' + uploadResponse.status + '). Please retry after checking the connection and video file.';
+      return res.status(uploadResponse.status >= 400 && uploadResponse.status < 500 ? uploadResponse.status : 502).json({ error: message });
+    }
+    const videoId = String(uploadResult.id);
+    return res.json({ success: true, videoId, url: 'https://www.youtube.com/watch?v=' + videoId, privacyStatus: 'private' });
+  } catch (error) {
+    console.error('YouTube upload could not complete:', error instanceof Error ? error.message : 'unknown error');
+    return res.status(500).json({ error: 'The server could not complete the YouTube upload. Please retry.' });
+  }
+});
+
 // Static directory for generated MP4 video exports
 const EXPORTS_DIR = path.resolve(__dirname, 'public', 'exports');
 if (!fs.existsSync(EXPORTS_DIR)) {
