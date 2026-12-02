@@ -219,7 +219,7 @@ app.post('/api/youtube/upload', async (req, res) => {
   const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName : '';
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
   const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
-  if (!fileName || path.basename(fileName) !== fileName || !/^[a-zA-Z0-9._-]+\\.mp4$/i.test(fileName)) {
+  if (!fileName || path.basename(fileName) !== fileName || !/^[a-zA-Z0-9._-]+\.mp4$/i.test(fileName)) {
     return res.status(400).json({ error: 'Choose a valid generated MP4 video before uploading.' });
   }
   if (!title || title.length > 100) return res.status(400).json({ error: 'YouTube title must contain 1–100 characters.' });
