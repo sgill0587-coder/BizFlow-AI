@@ -264,22 +264,35 @@ app.post('/api/youtube/upload', async (req, res) => {
       snippet: { title, description, categoryId: '22' },
       status: { privacyStatus: 'private', selfDeclaredMadeForKids: false }
     };
-    const boundary = 'vidpulse_' + randomBytes(16).toString('hex');
     const videoBytes = fs.readFileSync(filePath);
-    const body = Buffer.concat([
-      Buffer.from('--' + boundary + '\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n' + JSON.stringify(metadata) + '\\r\\n'),
-      Buffer.from('--' + boundary + '\\r\\nContent-Type: video/mp4\\r\\n\\r\\n'),
-      videoBytes,
-      Buffer.from('\\r\\n--' + boundary + '--')
-    ]);
-    const uploadResponse = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status', {
+    const initiateResponse = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + refreshed.access_token,
-        'Content-Type': 'multipart/related; boundary=' + boundary,
-        'Content-Length': String(body.length)
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Length': String(videoBytes.length),
+        'X-Upload-Content-Type': 'video/mp4'
       },
-      body
+      body: JSON.stringify(metadata)
+    });
+    if (!initiateResponse.ok) {
+      const initError: any = await initiateResponse.json().catch(() => ({}));
+      console.error('YouTube resumable upload initialization failed with HTTP', initiateResponse.status, initError?.error?.errors?.[0]?.reason || 'unknown reason');
+      const message = initiateResponse.status === 403
+        ? 'Google denied this upload. Check YouTube Data API access, quota, and whether the OAuth app is allowed to upload videos.'
+        : 'YouTube could not start the upload (HTTP ' + initiateResponse.status + '). Please retry.';
+      return res.status(initiateResponse.status >= 400 && initiateResponse.status < 500 ? initiateResponse.status : 502).json({ error: message });
+    }
+    const uploadUrl = initiateResponse.headers.get('location');
+    if (!uploadUrl) return res.status(502).json({ error: 'Google did not return a resumable upload URL. Please retry.' });
+
+    const uploadResponse = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'video/mp4',
+        'Content-Length': String(videoBytes.length)
+      },
+      body: videoBytes
     });
     const uploadResult: any = await uploadResponse.json().catch(() => ({}));
     if (!uploadResponse.ok || !uploadResult.id) {
