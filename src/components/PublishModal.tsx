@@ -72,13 +72,22 @@ export const PublishModal: React.FC<PublishModalProps> = ({
         platformPostId: result.videoId,
         updatedAt: new Date().toISOString()
       };
-      await saveVideo(updatedVideo);
       onVideoUpdated(updatedVideo);
       setYoutubeUploadResult({
         success: true,
         message: 'YouTube accepted the video upload. It is Private; review it in YouTube Studio before making it public.',
         url: result.url
       });
+      try {
+        await saveVideo(updatedVideo);
+      } catch (saveError) {
+        console.warn('YouTube upload succeeded, but the VidPulse video record could not be updated:', saveError);
+        setYoutubeUploadResult({
+          success: true,
+          message: 'YouTube accepted the video upload and it is Private. The VidPulse record could not be updated, so keep the YouTube link below.',
+          url: result.url
+        });
+      }
     } catch (error: any) {
       setYoutubeUploadResult({
         success: false,
