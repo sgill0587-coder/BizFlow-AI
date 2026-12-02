@@ -33,13 +33,8 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   onVideoUpdated,
   onLaunchPreview,
 }) => {
-  if (!isOpen || !video) return null;
-
-  const channel = CHANNELS[video.channelId];
-  const isInstagram = video.channelId === 'instagram-india';
-
   const [activeTab, setActiveTab] = useState<'verify-url' | 'api-integration'>('verify-url');
-  const [liveUrlInput, setLiveUrlInput] = useState(video.liveUrl || '');
+  const [liveUrlInput, setLiveUrlInput] = useState(video?.liveUrl || '');
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationResult, setVerificationResult] = useState<{
     success: boolean;
@@ -49,6 +44,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [isYoutubeUploading, setIsYoutubeUploading] = useState(false);
   const [youtubeUploadResult, setYoutubeUploadResult] = useState<{ success: boolean; message: string; url?: string } | null>(null);
+
+  if (!isOpen || !video) return null;
+
+  const channel = CHANNELS[video.channelId];
+  const isInstagram = video.channelId === 'instagram-india';
 
   const handleCopy = (text: string, section: string) => {
     navigator.clipboard.writeText(text);
