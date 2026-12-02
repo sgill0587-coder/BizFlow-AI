@@ -500,6 +500,36 @@ export async function generateDailyIdeasAI(params: {
   }
 }
 
+export async function uploadYoutubeVideo(params: {
+  mp4Url: string;
+  title: string;
+  description: string;
+}): Promise<{ videoId: string; url: string; privacyStatus: 'private' }> {
+  let fileName = '';
+  try {
+    const parsedUrl = new URL(params.mp4Url, window.location.origin);
+    if (parsedUrl.origin !== window.location.origin || !parsedUrl.pathname.startsWith('/exports/')) {
+      throw new Error('The video must be a generated MP4 stored in VidPulse exports.');
+    }
+    fileName = decodeURIComponent(parsedUrl.pathname.split('/').pop() || '');
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('generated MP4')) throw error;
+    throw new Error('The generated MP4 link is invalid. Please render the video again.');
+  }
+  const res = await fetch('/api/youtube/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName, title: params.title, description: params.description })
+  });
+  const result = await safeParseApiResponse<{
+    success: boolean;
+    videoId: string;
+    url: string;
+    privacyStatus: 'private';
+  }>(res, 'YouTube upload failed. Please try again.');
+  return { videoId: result.videoId, url: result.url, privacyStatus: result.privacyStatus };
+}
+
 export async function verifyPublishUrl(params: {
   platform: 'instagram' | 'youtube';
   liveUrl: string;
